@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "d3-geo": "3.1.1",
-    "sharp": "0.35.3",
+    "sharp": "0.35.5",
     "svgson": "5.3.1"
   }
 }

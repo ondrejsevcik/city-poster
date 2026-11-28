@@ -1,0 +1,158 @@
+# city-poster
+
+Print-ready city map posters generated from OpenStreetMap data, in a minimal
+monochrome style.
+
+Renders vector SVG at physical dimensions, so the same source produces a crisp
+30×40 cm print or a 70×100 cm one with identical visual weight. Exports PNG at
+print resolution and a PDF sized to the exact trim.
+
+## Setup
+
+Requires Node.js.
+
+```bash
+git clone https://github.com/ondrejsevcik/city-poster.git
+cd city-poster
+npm install
+```
+
+Three cities are bundled and work offline straight away: **Innsbruck**,
+**Prague** and **Tallinn**.
+
+## Interactive picker
+
+```bash
+npm start        # http://localhost:5173
+```
+
+Choose a city, drag the map to frame it, zoom with `+` / `−`, toggle layers,
+set the title, then download a PDF, PNG or SVG. The picker also shows the
+equivalent CLI command, so a framing can be reproduced exactly.
+
+## Command line
+
+```bash
+# Render a bundled city
+node src/cli.js -c "Innsbruck, Austria" --center 47.2683,11.3913 --span 0.055
+
+# Print-ready PDF at 300 DPI
+node src/cli.js -c "Prague, Czechia" --center 50.0875,14.4213 --span 0.04 --pdf
+
+# Dark version for screen
+node src/cli.js -c "Tallinn, Estonia" --style midnight --dpi 96
+```
+
+Run `node src/cli.js --help` for all options.
+
+### Adding a city
+
+Any other city is downloaded once from OpenStreetMap and then renders offline:
+
+```bash
+node src/cli.js fetch "Copenhagen, Denmark" --center 55.6761,12.5683 --span 0.09
+node src/cli.js list
+```
+
+`--span` is the downloaded area's height in degrees of latitude. Fetch a little
+more than you plan to show, so there is room to pan. For very large cities,
+add `--no-buildings` to keep the download manageable.
+
+Downloads come from the public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API),
+which is volunteer-run. The client rotates between mirrors and retries, but
+mirrors are sometimes down or overloaded. If a fetch fails, try again later. If
+every mirror fails to connect at once, check whether a VPN, proxy or firewall is
+blocking them.
+
+Downloaded cities are saved to `data/` and are not committed (see `.gitignore`).
+
+## Key options
+
+| Flag | Purpose |
+|---|---|
+| `--city, -c` | Any place name Nominatim resolves |
+| `--center <lat,lon>` | Centre of the crop. Nominatim centres on the *administrative* area, which for mountain cities includes a lot of terrain |
+| `--span <degrees>` | Crop height in degrees of latitude. `0.03` tight centre, `0.06` city, `0.12` metro |
+| `--size, -s` | `50x70` (default), `30x40`, `70x100`, `a2`, `a1`, … |
+| `--dpi` | `300` for print (default), `96` for screen |
+| `--style` | `nordic` (default), `midnight`, `blueprint`, `sepia` |
+| `--buildings` | Building footprints. Richer texture, slower |
+| `--paths` | Footpaths and tracks |
+| `--pdf` | Print-ready PDF at exact trim size |
+| `--fade <0..1>` | How much the map dissolves into the background above the title |
+| `--no-frame` | Drop the double border rule |
+
+## Sizes
+
+`50x70` is the standard European/Scandinavian poster size (50 × 70 cm). It is
+*not* part of the ISO A-series — A2 is 42 × 59.4 cm and A1 is 59.4 × 84.1 cm —
+but its 1:1.4 ratio is close enough to A-series' 1:1.414 that the two look
+nearly identical, and frames for it are easy to find.
+
+At 300 DPI, 50×70 is **5906 × 8268 px** (48.8 MP).
+
+## Output
+
+Each run writes to `--out` (default `output/`):
+
+- `<city>-<style>-<size>.svg` — vector source, infinitely scalable
+- `<city>-<style>-<size>-<dpi>dpi.png` — raster at print resolution
+- `<city>-<style>-<size>.pdf` — with `--pdf`, page sized to exact trim
+
+Give the print shop the **PDF** or the **300 DPI PNG**. The PDF carries the
+physical page size, so there is no ambiguity about scale.
+
+## How it works
+
+```
+place name → Nominatim geocode → bbox
+           → Overpass API, or local data/ (OSM ways/relations)
+           → GeoJSON features grouped by layer
+           → d3-geo Mercator projection fitted to the bbox
+           → SVG (mm units, styled per layer)
+           → sharp rasterizes to PNG / embedded PDF
+```
+
+### Design notes
+
+**Stroke widths are in millimetres, not pixels.** This is what makes the design
+resolution-independent — a 0.3 mm hairline is 0.3 mm whether you export at 150
+or 600 DPI. Pixel widths would make roads look half as thick every time you
+doubled the resolution.
+
+**Layers merge into one `<path>` each.** A city can carry 100k+ building
+polygons; as separate elements that is a DOM renderers choke on. Concatenated
+into a single `d` string per layer, render time drops from minutes to seconds.
+
+**Ring winding is normalised before projection.** d3-geo treats GeoJSON polygons
+as *spherical*, so winding direction decides which side is the interior. OSM
+makes no winding guarantee, and a ring wound the wrong way is read as "the
+entire globe except this pond" — it projects to coordinates in the millions and
+floods the poster with solid grey. `toClockwise()` in `src/geometry.js` fixes
+this, and the same trap applies to the bbox polygon in `buildProjection()`.
+
+**Oversized areas are dropped.** A single `landuse=forest` relation around an
+alpine city can be larger than the map. Areas spanning more than 1.5× the bbox
+contribute nothing but a flat wash, so they are filtered out.
+
+**City data is compacted and gzipped.** Coordinates are rounded to ~11 cm and
+tags the renderer never reads are dropped, then the file is gzipped. Prague goes
+from about 150 MB of raw Overpass output to under 10 MB.
+
+## Notes
+
+- Multipolygon inner rings (holes) are skipped rather than cut out. Visible only
+  on lakes with islands.
+- The typographic block is rasterized into PNG/PDF output. If a print shop wants
+  live text, hand them the SVG.
+
+## License
+
+Code: [MIT](LICENSE).
+
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors,
+available under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
+The bundled city files in `data/` are under the ODbL too (see
+[data/LICENSE.md](data/LICENSE.md)). Every poster carries the
+"© OpenStreetMap contributors" credit by default. Keep it if you publish or sell
+prints.

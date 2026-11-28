@@ -1,0 +1,36 @@
+{
+  "name": "city-poster",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Print-ready city map posters from OpenStreetMap data",
+  "keywords": [
+    "openstreetmap",
+    "osm",
+    "map",
+    "poster",
+    "print",
+    "svg",
+    "cartography"
+  ],
+  "author": "Ondrej Sevcik",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ondrejsevcik/city-poster.git"
+  },
+  "homepage": "https://github.com/ondrejsevcik/city-poster#readme",
+  "type": "module",
+  "bin": {
+    "city-poster": "src/cli.js"
+  },
+  "scripts": {
+    "poster": "node src/cli.js",
+    "start": "node src/server.js",
+    "importmap": "node scripts/importmap.js"
+  },
+  "dependencies": {
+    "d3-geo": "3.1.1",
+    "sharp": "0.35.3",
+    "svgson": "5.3.1"
+  }
+}

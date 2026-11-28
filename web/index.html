@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>city-poster · picker</title>
+<link rel="stylesheet" href="/web/style.css">
+
+<!--
+  Import map so the browser can resolve the same bare specifiers the Node code
+  uses ("d3-geo"), letting src/geometry.js and src/render.js be imported here
+  unmodified. That is what keeps the preview and the export byte-identical in
+  behaviour — there is no separate browser implementation to drift.
+  This must list the TRANSITIVE closure, not just direct imports: the browser
+  resolves specifiers lazily per module, so d3-array's own dependency on
+  internmap only surfaces once d3-array is parsed. Regenerate with:
+      npm run importmap
+-->
+<script type="importmap">
+{
+  "imports": {
+    "d3-array": "/node_modules/d3-array/src/index.js",
+    "d3-geo": "/node_modules/d3-geo/src/index.js",
+    "internmap": "/node_modules/internmap/src/index.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<header>
+  <h1>city<span>poster</span></h1>
+  <p class="hint">Drag the map to reposition · <kbd>+</kbd> <kbd>−</kbd> to zoom</p>
+</header>
+
+<main>
+  <!-- Poster stage -->
+  <section class="stage">
+    <div class="poster-wrap">
+      <!-- The poster is rendered as a live SVG, identical in composition to
+           the exported file. Only the map group inside it responds to drag. -->
+      <div id="poster" class="poster"></div>
+
+      <div class="zoom">
+        <button id="zoom-in"  title="Zoom in"  aria-label="Zoom in">+</button>
+        <button id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+      </div>
+    </div>
+
+    <div id="status" class="status">loading…</div>
+  </section>
+
+  <!-- Controls -->
+  <aside class="panel">
+    <label class="field">
+      <span>City</span>
+      <select id="city"></select>
+    </label>
+
+    <label class="field">
+      <span>Style</span>
+      <select id="style"></select>
+    </label>
+
+    <label class="field">
+      <span>Size</span>
+      <select id="size"></select>
+    </label>
+
+    <fieldset class="field">
+      <legend>Layers</legend>
+      <label class="check"><input type="checkbox" id="l-building"> Buildings</label>
+      <label class="check"><input type="checkbox" id="l-path"> Paths &amp; tracks</label>
+      <label class="check"><input type="checkbox" id="l-green" checked> Parks &amp; forest</label>
+      <label class="check"><input type="checkbox" id="l-rail" checked> Railways</label>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>Poster</legend>
+      <label class="check"><input type="checkbox" id="o-frame" checked> Double frame</label>
+      <label class="check"><input type="checkbox" id="o-coords" checked> Coordinates</label>
+      <label class="row">
+        <span>Fade</span>
+        <input type="range" id="o-fade" min="0" max="0.4" step="0.02" value="0.18">
+      </label>
+    </fieldset>
+
+    <label class="field">
+      <span>Title</span>
+      <input type="text" id="title" placeholder="(city name)">
+    </label>
+
+    <label class="field">
+      <span>Subtitle</span>
+      <input type="text" id="subtitle" placeholder="(country)">
+    </label>
+
+    <div class="framing">
+      <div><span>center</span><code id="out-center">—</code></div>
+      <div><span>span</span><code id="out-span">—</code></div>
+    </div>
+
+    <div class="actions">
+      <label class="row">
+        <span>DPI</span>
+        <select id="dpi">
+          <option value="300" selected>300 (print)</option>
+          <option value="150">150</option>
+          <option value="96">96 (screen)</option>
+        </select>
+      </label>
+      <button id="dl-pdf" class="primary">Download PDF</button>
+      <button id="dl-png">Download PNG</button>
+      <button id="dl-svg">Download SVG</button>
+    </div>
+
+    <details class="cli">
+      <summary>CLI command</summary>
+      <pre id="out-cli"></pre>
+      <button id="copy-cli" class="small">Copy</button>
+    </details>
+    <p class="credit">
+      Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>
+    </p>
+  </aside>
+</main>
+
+<script type="module" src="/web/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+node_modules/
+
+# Generated posters
+output/
+
+# Overpass response cache, keyed by query hash. Raw and uncompacted —
+# data/ is the durable copy, this is just a scratch layer.
+.cache/
+
+# City data: only the bundled demo cities are committed. Anything you fetch
+# yourself stays local unless you add it here explicitly.
+data/*
+!data/LICENSE.md
+!data/innsbruck-austria.json.gz
+!data/prague-czechia.json.gz
+!data/tallinn-estonia.json.gz
+
+# OS and local tool settings
+.DS_Store
+.claude/settings.local.json

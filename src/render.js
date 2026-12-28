@@ -30,7 +30,7 @@ export const PAPER_SIZES = {
 };
 
 export function getPaperSize(name) {
-  const key = String(name).toLowerCase().replace(/\s|cm|×/g, '').replace(/x/g, 'x');
+  const key = String(name).toLowerCase().replace(/\s|cm/g, '').replace(/×/g, 'x');
   const size = PAPER_SIZES[key];
   if (!size) {
     throw new Error(
@@ -46,9 +46,25 @@ export function formatCoord(value, positive, negative) {
   return `${Math.abs(value).toFixed(3)}°${hemisphere}`;
 }
 
+/**
+ * Estimated width of upper-case bold text in em, tracking excluded. Uses
+ * Helvetica Bold's metrics; there is no text measurement outside a browser.
+ */
+function titleEm(text) {
+  let em = 0;
+  for (const ch of text) {
+    if (/[ I.,'’|]/.test(ch)) em += 0.28;
+    else if (/[MWÆŒ]/.test(ch)) em += 0.94;
+    else if (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch)) em += 1;
+    else em += 0.75;
+  }
+  return em;
+}
+
 /** Escape text for safe inclusion in XML content. */
 function esc(str) {
   return String(str)
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')   // not allowed in XML at all
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -164,14 +180,21 @@ export function renderPoster({
   const textParts = [];
   let cursorY = mapY + mapH;
 
+  // Long names shrink to the map's width. Only the type shrinks, not the space
+  // reserved for it, so the map's crop stays the same for every title.
+  const titleText = title.toUpperCase();
+  const titleFit = Math.min(1,
+    mapW / (titleSize * (titleEm(titleText) + [...titleText].length * 0.08)));
+  const titleFont = titleSize * titleFit;
+
   cursorY += titleSize * 0.92;
   textParts.push(
     trackedText({
-      text: title.toUpperCase(),
+      text: titleText,
       x: W / 2,
       y: cursorY,
-      size: titleSize,
-      tracking: titleSize * 0.08,
+      size: titleFont,
+      tracking: titleFont * 0.08,
       weight: 700,
       fill: style.ink,
       family: fontFamily,
@@ -183,26 +206,32 @@ export function renderPoster({
 
     // The reference has short rules flanking the country name. Their length is
     // derived from the estimated text width so they never collide with it.
-    const approxTextW = subtitle.length * subtitleSize * 0.95;
+    // Next to a long name they get shorter, then disappear.
+    const fullTextW = subtitle.length * subtitleSize * 0.95;
+    const subtitleFit = Math.min(1, mapW / fullTextW);
+    const approxTextW = fullTextW * subtitleFit;
+    const subtitleFont = subtitleSize * subtitleFit;
     const gap = subtitleSize * 1.1;
-    const ruleLen = W * 0.14;
+    const ruleLen = Math.min(W * 0.14, W / 2 - approxTextW / 2 - gap - m);
     const ruleY = cursorY - subtitleSize * 0.3;
     const innerL = W / 2 - approxTextW / 2 - gap;
     const innerR = W / 2 + approxTextW / 2 + gap;
 
-    textParts.push(
+    if (ruleLen > W * 0.02) textParts.push(
       `<line x1="${(innerL - ruleLen).toFixed(2)}" y1="${ruleY.toFixed(2)}" ` +
         `x2="${innerL.toFixed(2)}" y2="${ruleY.toFixed(2)}" ` +
         `stroke="${style.ink}" stroke-width="${(W * 0.0035).toFixed(3)}"/>`,
       `<line x1="${innerR.toFixed(2)}" y1="${ruleY.toFixed(2)}" ` +
         `x2="${(innerR + ruleLen).toFixed(2)}" y2="${ruleY.toFixed(2)}" ` +
-        `stroke="${style.ink}" stroke-width="${(W * 0.0035).toFixed(3)}"/>`,
+        `stroke="${style.ink}" stroke-width="${(W * 0.0035).toFixed(3)}"/>`
+    );
+    textParts.push(
       trackedText({
         text: subtitle.toUpperCase(),
         x: W / 2,
         y: cursorY,
-        size: subtitleSize,
-        tracking: subtitleSize * 0.38,
+        size: subtitleFont,
+        tracking: subtitleFont * 0.38,
         weight: 400,
         fill: style.ink,
         family: fontFamily,

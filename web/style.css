@@ -61,9 +61,11 @@ main {
 .poster-wrap { position: relative; display: inline-block; }
 
 /* The poster keeps its real aspect ratio; height is capped to the viewport so
-   the whole thing stays visible while framing. */
+   the whole thing stays visible while framing. The second limit keeps tall
+   windows from pushing the panel off screen: 476px is the panel, the gaps and
+   the zoom buttons, 1.29 the squarest paper size (letter). */
 .poster {
-  height: calc(100vh - 190px);
+  height: min(100vh - 190px, (100vw - 476px) * 1.29);
   min-height: 420px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   border-radius: 2px;
@@ -105,6 +107,15 @@ main {
 .zoom button:hover { border-color: var(--accent); color: var(--accent); }
 .zoom button:active { transform: translateY(1px); }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .status { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* ---------- Panel ---------- */
@@ -133,7 +144,8 @@ select, input[type="text"] {
   font: inherit;
   width: 100%;
 }
-select:focus, input:focus { outline: none; border-color: var(--accent); }
+select:focus, input[type="text"]:focus { outline: none; border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; gap: 8px; }
 

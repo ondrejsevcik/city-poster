@@ -20,6 +20,35 @@ import { renderPoster, getPaperSize, formatCoord, PAPER_SIZES } from './render.j
 
 const DEFAULT_LAYERS = ['motorway', 'primary', 'secondary', 'minor', 'rail', 'water', 'waterway', 'green'];
 
+/** The value after a flag. Negative numbers are values; other flags are not. */
+function flagValue(argv, i) {
+  const value = argv[i + 1];
+  if (value === undefined || /^-(-|[a-z]$)/i.test(value)) {
+    throw new Error(`${argv[i]} needs a value`);
+  }
+  return value;
+}
+
+function parseNumber(flag, text, min, max) {
+  const n = text.trim() === '' ? NaN : Number(text);
+  if (!(n >= min && n <= max)) {
+    throw new Error(`${flag} must be a number from ${min} to ${max}, got "${text}"`);
+  }
+  return n;
+}
+
+function parseCenter(text) {
+  const parts = text.split(',');
+  if (parts.length !== 2 || parts.some((p) => p.trim() === '')) {
+    throw new Error(`--center must be <lat,lon> without spaces, e.g. 47.2683,11.3913. Got "${text}"`);
+  }
+  // Mercator stops short of the poles.
+  return [parseNumber('--center latitude', parts[0], -85, 85),
+          parseNumber('--center longitude', parts[1], -180, 180)];
+}
+
+const parseSpan = (text) => parseNumber('--span', text, 0.001, 10);
+
 function parseArgs(argv) {
   const args = {
     city: null,
@@ -46,34 +75,35 @@ function parseArgs(argv) {
 
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
-    const next = () => argv[++i];
+    const next = () => flagValue(argv, i++);
 
     switch (arg) {
       case '--city': case '-c':      args.city = next(); break;
       case '--title':                args.title = next(); break;
       case '--subtitle':             args.subtitle = next(); break;
       case '--size': case '-s':      args.size = next(); break;
-      case '--dpi':                  args.dpi = Number(next()); break;
+      case '--dpi':                  args.dpi = parseNumber(arg, next(), 10, 1200); break;
       case '--style':                args.style = next(); break;
       case '--layers':               args.layers = next().split(',').map((s) => s.trim()); break;
       case '--buildings':            args.buildings = true; break;
       case '--paths':                args.paths = true; break;
-      case '--zoom': case '-z':      args.zoom = Number(next()); break;
-      case '--span':                 args.span = Number(next()); break;
-      case '--center':               args.center = next().split(',').map(Number); break;
+      case '--zoom': case '-z':      args.zoom = parseNumber(arg, next(), 0.01, 1000); break;
+      case '--span':                 args.span = parseSpan(next()); break;
+      case '--center':               args.center = parseCenter(next()); break;
       case '--out': case '-o':       args.out = next(); break;
       case '--no-png':               args.png = false; break;
       case '--pdf':                  args.pdf = true; break;
       case '--no-coords':            args.coords = false; break;
       case '--no-frame':             args.frame = false; break;
-      case '--fade':                 args.fade = Number(next()); break;
+      case '--fade':                 args.fade = parseNumber(arg, next(), 0, 1); break;
       case '--no-fade':              args.fade = 0; break;
       case '--font':                 args.font = next(); break;
       case '--no-cache':             args.cache = false; break;
       case '--help': case '-h':      args.help = true; break;
       default:
         if (arg.startsWith('-')) throw new Error(`Unknown flag: ${arg}`);
-        if (!args.city) args.city = arg;
+        if (args.city) throw new Error(`Unexpected "${arg}". Put names with spaces in quotes: "New York, USA"`);
+        args.city = arg;
     }
   }
   return args;
@@ -208,12 +238,13 @@ async function cmdFetch(argv) {
   const opts = { padding: 1.4, buildings: true };
   for (let i = 3; i < argv.length; i++) {
     switch (argv[i]) {
-      case '--padding':      opts.padding = Number(argv[++i]); break;
-      case '--center':       opts.center = argv[++i].split(',').map(Number); break;
-      case '--span':         opts.span = Number(argv[++i]); break;
+      case '--padding':      opts.padding = parseNumber('--padding', flagValue(argv, i++), 0.1, 10); break;
+      case '--center':       opts.center = parseCenter(flagValue(argv, i++)); break;
+      case '--span':         opts.span = parseSpan(flagValue(argv, i++)); break;
       case '--no-buildings': opts.buildings = false; break;
       default:
         if (argv[i].startsWith('-')) throw new Error(`Unknown flag: ${argv[i]}`);
+        if (place) throw new Error(`Unexpected "${argv[i]}". Put names with spaces in quotes: "New York, USA"`);
         place = argv[i];
     }
   }
@@ -252,7 +283,7 @@ async function main() {
 
   if (args.help || !args.city) {
     console.log(usage());
-    process.exit(args.city ? 0 : 1);
+    process.exit(args.help ? 0 : 1);
   }
 
   const t0 = Date.now();
@@ -270,7 +301,7 @@ async function main() {
 
   // --- Locate the city ----------------------------------------------------
   // Prefer local data when we have it: no network, no rate limits, instant.
-  const { loadCity, cityPath } = await import('./library.js');
+  const { loadCity, cityPath, citySlug } = await import('./library.js');
   const useLocal = Boolean(cityPath(args.city));
 
   let place;
@@ -303,6 +334,20 @@ async function main() {
 
   const bbox = adjustBbox(place.bbox, args.zoom, args.center, mapAspect, args.span);
   log(`bbox S${bbox[0].toFixed(4)} W${bbox[1].toFixed(4)} N${bbox[2].toFixed(4)} E${bbox[3].toFixed(4)}`);
+
+  if (localRecord) {
+    const [s, w, n, e] = localRecord.bbox;
+    if (bbox[0] >= n || bbox[2] <= s || bbox[1] >= e || bbox[3] <= w) {
+      throw new Error(
+        `That crop is outside the downloaded area ` +
+        `(latitude ${s.toFixed(3)} to ${n.toFixed(3)}, longitude ${w.toFixed(3)} to ${e.toFixed(3)}).`
+      );
+    }
+    const slack = 1e-6;
+    if (bbox[0] < s - slack || bbox[2] > n + slack || bbox[1] < w - slack || bbox[3] > e + slack) {
+      log('note: the crop reaches past the downloaded area, so its edges will be empty');
+    }
+  }
 
   // --- Source the OSM elements -------------------------------------------
   // With local data we already hold every layer for a generous bbox, so
@@ -374,7 +419,7 @@ async function main() {
 
   // --- Write --------------------------------------------------------------
   await mkdir(args.out, { recursive: true });
-  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const slug = citySlug(/[\p{L}\p{N}]/u.test(title) ? title : args.city);
   const base = `${slug}-${args.style}-${args.size}`;
 
   const svgPath = join(args.out, `${base}.svg`);
@@ -382,7 +427,7 @@ async function main() {
   const kb = (Buffer.byteLength(svg) / 1024).toFixed(0);
   log(`${svgPath}  (${kb} KB)`);
 
-  if (args.png) {
+  if (args.png || args.pdf) {
     step(`Rasterizing at ${args.dpi} DPI`);
     // mm -> px:  mm / 25.4 mm-per-inch * dots-per-inch
     const pxW = Math.round((size[0] / 25.4) * args.dpi);
@@ -390,22 +435,23 @@ async function main() {
     log(`${pxW} x ${pxH} px`);
 
     const sharp = (await import('sharp')).default;
-    const pngPath = join(args.out, `${base}-${args.dpi}dpi.png`);
-
     // sharp guards against decompression bombs with a ~268MP ceiling, but its
     // SVG input check trips well before that. A 50x70cm poster at 300 DPI is
     // ~49MP, which is entirely legitimate here, so we lift the limit.
-    // `limitInputPixels: false` disables the check for this pipeline only.
-    await sharp(Buffer.from(svg), {
-      density: args.dpi,
-      limitInputPixels: false,
-      unlimited: true,
-    })
-      .resize(pxW, pxH, { fit: 'fill' })
-      .png({ compressionLevel: 9 })
-      .toFile(pngPath);
+    // `limitInputPixels: false` disables the check for these pipelines only.
+    if (args.png) {
+      const pngPath = join(args.out, `${base}-${args.dpi}dpi.png`);
+      await sharp(Buffer.from(svg), {
+        density: args.dpi,
+        limitInputPixels: false,
+        unlimited: true,
+      })
+        .resize(pxW, pxH, { fit: 'fill' })
+        .png({ compressionLevel: 9 })
+        .toFile(pngPath);
 
-    log(pngPath);
+      log(pngPath);
+    }
 
     if (args.pdf) {
       step('Writing PDF');

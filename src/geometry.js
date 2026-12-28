@@ -28,6 +28,7 @@ const CLASSIFIERS = [
       /^(forest|grass|meadow|cemetery|recreation_ground)$/.test(t.landuse ?? '') ||
       /^(wood|scrub|grassland)$/.test(t.natural ?? '')],
   ['building',  (t) => Boolean(t.building)],
+  ['contour',   (t) => Boolean(t.contour)],   // from contours.js, not OSM
 ];
 
 function classify(tags = {}) {
@@ -76,8 +77,8 @@ function toClockwise(ring) {
   return signedArea(ring) > 0 ? [...ring].reverse() : ring;
 }
 
-/** Geographic span of a coordinate ring, in degrees (lat span + lon span). */
-function span(coords) {
+/** Smallest [south, west, north, east] around a list of coordinates. */
+function boundsOf(coords) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of coords) {
     if (x < minX) minX = x;
@@ -85,7 +86,28 @@ function span(coords) {
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  return (maxX - minX) + (maxY - minY);
+  return [minY, minX, maxY, maxX];
+}
+
+/**
+ * Whether `ring` lies inside `outer`. An island can touch the shore, so this
+ * lets a few of its points vote instead of trusting a single one.
+ */
+function isInside(ring, outer) {
+  const step = Math.max(1, Math.floor(ring.length / 7));
+  let votes = 0, asked = 0;
+  for (let p = 0; p < ring.length; p += step) {
+    const [x, y] = ring[p];
+    let inside = false;
+    for (let i = 0, j = outer.length - 1; i < outer.length; j = i++) {
+      const [xi, yi] = outer[i];
+      const [xj, yj] = outer[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    asked++;
+    if (inside) votes++;
+  }
+  return votes * 2 > asked;
 }
 
 /**
@@ -149,15 +171,6 @@ function assembleRings(members) {
 }
 
 /**
- * Convert raw Overpass elements into GeoJSON features grouped by layer.
- *
- * Overpass `out geom` gives ways a `geometry` array of {lat, lon}, and gives
- * relations a `members` array where each member carries its own geometry. We
- * flatten multipolygon relations into their constituent rings rather than
- * doing proper outer/inner ring resolution — for a poster the visual
- * difference is negligible and the code is a fraction of the complexity.
- */
-/**
  * Normalise an Overpass geometry array to `[lon, lat]` pairs.
  *
  * Two shapes reach here:
@@ -181,20 +194,31 @@ function normalizeCoords(geom) {
 }
 
 /**
+ * Convert raw Overpass elements into GeoJSON features grouped by layer.
+ *
+ * Overpass `out geom` gives ways a `geometry` array of {lat, lon}, and gives
+ * relations a `members` array where each member carries its own geometry. A
+ * multipolygon becomes one polygon per outer ring, with its holes cut out.
+ *
+ * The result does not depend on the crop, so the picker groups a city once.
+ * Each feature carries its `bounds`; render.js uses them to skip what a crop
+ * does not show.
+ *
  * `bbox` is the area `elements` was downloaded for. It is needed to fill the
  * sea, which has no polygon of its own; see coastline.js.
  */
-export function toFeatureGroups(elements, { maxAreaSpan = 0.5, bbox = null } = {}) {
+export function toFeatureGroups(elements, { bbox = null } = {}) {
   const groups = new Map();
   const coastline = [];
 
-  // Water is exempt: a river's polygon runs far past the map in both
-  // directions, and dropping it would erase the Danube from Vienna.
-  const isOversized = (layer, coords) => layer !== 'water' && span(coords) > maxAreaSpan;
-
-  const push = (layer, geometry) => {
+  const push = (layer, type, coordinates, properties = {}) => {
     if (!groups.has(layer)) groups.set(layer, []);
-    groups.get(layer).push({ type: 'Feature', geometry, properties: {} });
+    groups.get(layer).push({
+      type: 'Feature',
+      geometry: { type, coordinates },
+      bounds: boundsOf(type === 'Polygon' ? coordinates.flat() : coordinates),
+      properties,
+    });
   };
 
   for (const el of elements) {
@@ -213,48 +237,35 @@ export function toFeatureGroups(elements, { maxAreaSpan = 0.5, bbox = null } = {
       if (coords.length < 2) continue;
 
       if (isArea && isClosed(coords)) {
-        // A single area larger than the whole map contributes nothing but a
-        // flat wash over the entire poster — typically an alpine forest or a
-        // regional landuse polygon that merely overlaps our bbox.
-        if (isOversized(layer, coords)) continue;
-        push(layer, { type: 'Polygon', coordinates: [toClockwise(coords)] });
+        push(layer, 'Polygon', [toClockwise(coords)]);
       } else if (!isArea) {
-        push(layer, { type: 'LineString', coordinates: coords });
+        push(layer, 'LineString', coords, el.tags.contour === 'minor' ? { minorContour: true } : {});
       }
     } else if (el.type === 'relation' && el.members) {
       if (isArea) {
-        // Holes are only cut for water, where they are islands. Winding does
-        // the work: a counter-clockwise ring subtracts from the fill.
-        const holes = layer === 'water'
-          ? assembleRings(el.members.filter((m) => m.role === 'inner'))
-              .filter(isClosed)
-              .map((ring) => [...toClockwise(ring)].reverse())
-          : [];
-        const rings = [];
-        const outers = el.members.filter((m) => m.role !== 'inner');
-        for (const ring of assembleRings(outers)) {
-          if (!isClosed(ring)) continue;
-          if (isOversized(layer, ring)) continue;
-          rings.push(toClockwise(ring));
+        const ringsOf = (test) => assembleRings(el.members.filter(test)).filter(isClosed);
+        const outers = ringsOf((m) => m.role !== 'inner').map((ring) => [toClockwise(ring)]);
+
+        // Winding cuts the holes: a counter-clockwise ring subtracts from the
+        // fill, also after render.js merges a layer into a single path.
+        for (const hole of ringsOf((m) => m.role === 'inner')) {
+          const owner = outers.length === 1 ? outers[0] : outers.find(([o]) => isInside(hole, o));
+          owner?.push([...toClockwise(hole)].reverse());
         }
-        if (holes.length && rings.length) {
-          push(layer, { type: 'Polygon', coordinates: [...rings, ...holes] });
-        } else {
-          for (const ring of rings) push(layer, { type: 'Polygon', coordinates: [ring] });
-        }
+        for (const rings of outers) push(layer, 'Polygon', rings);
       } else {
         for (const member of el.members) {
           if (!member.geometry) continue;
           const coords = normalizeCoords(member.geometry);
           if (coords.length < 2) continue;
-          push(layer, { type: 'LineString', coordinates: coords });
+          push(layer, 'LineString', coords);
         }
       }
     }
   }
 
   const sea = bbox ? seaRings(coastline, bbox) : [];
-  if (sea.length) push('water', { type: 'Polygon', coordinates: sea });
+  if (sea.length) push('water', 'Polygon', sea);
 
   return groups;
 }
@@ -322,5 +333,5 @@ export function roundPath(d, decimals = 1) {
  */
 export const ALL_LAYERS = [
   'motorway', 'primary', 'secondary', 'minor', 'path',
-  'rail', 'water', 'waterway', 'green', 'building',
+  'rail', 'water', 'waterway', 'green', 'building', 'contour',
 ];

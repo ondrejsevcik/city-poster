@@ -10,6 +10,15 @@
 import { buildProjection, buildPathGenerator, roundPath } from './geometry.js';
 import { drawOrder, AREA_LAYERS } from './styles.js';
 
+/** Below this crop height, in degrees of latitude, every contour is drawn. */
+const FINE_CONTOUR_SPAN = 0.06;
+
+/** Required on posters that show contours, by the elevation data's licence. */
+const TERRAIN_CREDIT =
+  'Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and ' +
+  '© Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the ' +
+  'European Union and ESA; all rights reserved';
+
 /** Standard poster sizes, in millimetres [width, height]. */
 export const PAPER_SIZES = {
   // Scandinavian / European retail sizes (the 50x70 family, ratio ~1:1.4)
@@ -143,7 +152,28 @@ export function renderPoster({
   const projection = buildProjection(bbox, mapW, mapH);
   const path = buildPathGenerator(projection);
 
+  // --- What this crop shows ----------------------------------------------
+  const [south, west, north, east] = bbox;
+  const latSpan = north - south;
+  const lonSpan = east - west;
+  // Half a stroke of a line just outside can still reach into the map.
+  const reach = 0.02;
+
+  const isVisible = (layerName, { bounds: [s, w, n, e], properties }) => {
+    if (n < south - latSpan * reach || s > north + latSpan * reach ||
+        e < west - lonSpan * reach || w > east + lonSpan * reach) return false;
+
+    // An area much larger than the map adds nothing but a flat wash, typically
+    // an alpine forest. Water is exempt: a river's polygon runs far past the
+    // map, and dropping it would erase the Danube from Vienna.
+    if (AREA_LAYERS.has(layerName) && layerName !== 'water' &&
+        (n - s) + (e - w) > (latSpan + lonSpan) * 1.5) return false;
+
+    return !(properties.minorContour && latSpan > FINE_CONTOUR_SPAN);
+  };
+
   // --- Map layers --------------------------------------------------------
+  let credit = attribution;
   const ordered = drawOrder(style, layers);
   const layerSvg = [];
 
@@ -161,11 +191,13 @@ export function renderPoster({
     // smaller, since we only pay for the styling attributes once.
     const dParts = [];
     for (const f of features) {
+      if (!isVisible(layerName, f)) continue;
       const d = path(f);
       if (d) dParts.push(d);
     }
     if (!dParts.length) continue;
 
+    if (layerName === 'contour' && credit) credit += ` · ${TERRAIN_CREDIT}`;
     const d = roundPath(dParts.join(''));
 
     const attrs = isArea && spec.fill
@@ -258,12 +290,12 @@ export function renderPoster({
   // --- Attribution -------------------------------------------------------
   // Bottom-right, in the band between the title block and the frame. Muted so
   // it reads as a credit line, not part of the design.
-  if (attribution) {
+  if (credit) {
     const attrSize = W * 0.006;
     textParts.push(
       `<text x="${(W - m).toFixed(2)}" y="${(H - m * 0.72).toFixed(2)}" ` +
       `font-family="${esc(fontFamily)}" font-size="${attrSize.toFixed(3)}" font-weight="300" ` +
-      `fill="${style.ink}" fill-opacity="0.55" text-anchor="end">${esc(attribution)}</text>`
+      `fill="${style.ink}" fill-opacity="0.55" text-anchor="end">${esc(credit)}</text>`
     );
   }
 

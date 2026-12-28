@@ -16,6 +16,7 @@ src/
   compact.js    Shrinks downloaded data before it is written.
   overpass.js   Overpass API client + Nominatim geocoding. Mirror rotation.
   coastline.js  Builds sea polygons from coastline ways.
+  contours.js   Terrain contour lines from elevation data. CLI only.
   geometry.js   OSM elements -> GeoJSON -> projected SVG path data.
   styles.js     Visual styles. Stroke widths in MILLIMETRES, plus draw order.
   render.js     SVG composition: map viewport + typography + frame + credit.
@@ -42,6 +43,7 @@ place -> geocode -> bbox -> Overpass (or local data/) -> GeoJSON
 ```bash
 # Download a city once; all later renders are offline and instant (~0.3s)
 node src/cli.js fetch "Innsbruck, Austria" --center 47.2683,11.3913 --span 0.09
+node src/cli.js contours "Innsbruck, Austria"   # optional: add terrain lines
 node src/cli.js list
 
 # Render
@@ -77,7 +79,7 @@ objects.
 |---|---|---|
 | Brno, Czechia | 24.4 MB | 4.6 MB |
 | Copenhagen, Denmark | 26.8 MB | 5.2 MB |
-| Innsbruck, Austria | 13.2 MB | 2.6 MB |
+| Innsbruck, Austria | 13.5 MB | 2.7 MB |
 | New York, USA | 35.5 MB | 6.3 MB |
 | Ostrava, Czechia | 14.3 MB | 2.7 MB |
 | Prague, Czechia | 50.1 MB | 9.7 MB |
@@ -140,6 +142,16 @@ relation can be larger than the map and contributes only a flat grey wash.
 Water is exempt: a river polygon is far longer than the map, and dropping it
 once erased the Danube from Vienna and the Vltava from tight Prague crops.
 
+**Contours are stored in the city file**, computed once by `contours.js` from the
+Copernicus GLO-30 model. Its licence requires the credit `render.js` adds
+whenever the layer is drawn, and the notices in `data/LICENSE.md`. The model
+includes roofs and treetops, hence the blur. Only Innsbruck has them; for flat
+cities they add nothing.
+
+**`toFeatureGroups()` must not depend on the crop.** The picker calls it once per
+city. Anything crop-specific (skipping what is out of view, oversized areas,
+fine contours) belongs in `isVisible()` in `render.js`.
+
 **The sea has no polygon in OSM**, only `natural=coastline` ways with water on
 their right. `coastline.js` closes them along the download's bbox, which is why
 `toFeatureGroups()` needs that `bbox`. Never reverse a coastline way. If a line
@@ -155,12 +167,12 @@ pixel level:
 - Ink coverage ≈ **3.75%** of the map area (measured luminance < 128).
 - It includes footpaths/tracks, which we can only match where the local data
   includes the `path` layer.
-- The wispy terrain contours in the upper left are **elevation data (SRTM)**,
-  not OSM. Not currently implemented.
+- The wispy terrain contours in the upper left are **elevation data**, not OSM.
+  `--contours` draws them.
 - The `+ / −` box in its corner reveals it was a screenshot of an interactive
   map widget.
 
-Closest match: `--center 47.2683,11.3913 --span 0.055` (no `--buildings`).
+Closest match: `--center 47.2683,11.3913 --span 0.055 --contours` (no `--buildings`).
 
 ## Interactive picker
 
@@ -195,42 +207,15 @@ npx wrangler dev    # serves dist/ with the production headers
 - The CSP in `web/_headers` only allows this site's own files. Anything loaded
   from another host needs an entry there, and only `wrangler dev` will show it.
 
-## Open tasks
+## Decided against
 
-- [ ] Ink coverage: measured at matched scale (both resampled to 900px wide),
-      reference is **3.45%**, ours **1.87%**. Adding the `path` layer barely
-      moved it (1.86% → 1.87%) — at `#b8b8b8` / 0.11 mm those 12.6k ways are
-      too faint to cross the threshold. The gap is a styling choice, not
-      missing data: darkening `path` and `minor` is the lever.
-- [ ] **Terrain contours from elevation data**, for the alpine look in the
-      reference's upper left. The largest remaining visual gap, and the only
-      open task needing a new data source — everything else so far is OSM.
-      Notes for picking this up:
-      - Source: SRTM 1-arc-second (~30 m) or the newer Copernicus DEM. Both are
-        free; SRTM tiles are 1°×1° GeoTIFF/HGT named by their SW corner
-        (e.g. `N47E011` covers Innsbruck).
-      - Needs a raster→vector step to turn a heightmap into contour lines.
-        `d3-contour` does marching squares in pure JS and would fit the existing
-        no-native-deps setup; GDAL's `gdal_contour` is the heavier alternative.
-      - Contours are just another layer once vectorised: add to `styles.js` with
-        a hairline stroke below `green` in draw order.
-      - Contour interval should scale with the crop, or a mountain city turns
-        into solid grey — same failure mode as the oversized-area problem.
-      - Only worth it for cities with real relief. Flat cities (Copenhagen,
-        Amsterdam) would gain nothing, so it should be opt-in per render.
-- [ ] Multipolygon inner rings (holes) are cut out for water only. Parks and
-      buildings still fill theirs.
-- [ ] Picker has no "add a city" flow — new cities still need a CLI `fetch`.
-      The site is static, so this would mean querying Overpass from the browser
-      (it allows CORS) and keeping the result client-side.
-- [ ] Large cities are slower in the picker: Innsbruck (~55k elements) renders
-      in ~100 ms, Prague (~200k) in ~250-400 ms, and the initial load of a
-      large city takes a few seconds. Grouping is cached across pans but
-      recomputed on any layer toggle. Options: pre-group per city on load,
-      or serve a coarser preview subset.
-- [ ] Cities fetched without buildings will silently render without footprints
-      if `--buildings` is passed. The picker disables the toggle, but the CLI
-      only prints a note.
+- **Matching the reference's ink coverage** (3.45% against ~2.0% for Innsbruck).
+  Darker, thicker `minor` and `path` strokes only reach 2.3% there, while Vienna
+  goes from 4.8% to 6.1%, past the point where the hierarchy turns to grey. The
+  styling is balanced across cities, not tuned to one.
+- **"Add a city" in the picker.** It would send every visitor's query, tens of
+  MB each, to the volunteer-run Overpass servers. New cities are fetched once
+  with the CLI and committed.
 
 ## Conventions
 

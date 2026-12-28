@@ -5,7 +5,7 @@
  * The dev server runs the same sources unbundled. The build exists for the
  * deployed copy: one hashed script instead of ~100 module requests, and only
  * the files the public site needs. City files get a hash in their name too, so
- * browsers can cache them for good (see web/_headers).
+ * a page never mixes with data from another version.
  */
 
 import { createHash } from 'node:crypto';

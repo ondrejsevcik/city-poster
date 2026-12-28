@@ -78,7 +78,8 @@ export const LAYER_QUERIES = {
 import { ALL_LAYERS } from './geometry.js';
 {
   const queried = Object.keys(LAYER_QUERIES).sort().join(',');
-  const declared = [...ALL_LAYERS].sort().join(',');
+  // Contours come from elevation data; see contours.js.
+  const declared = ALL_LAYERS.filter((l) => l !== 'contour').sort().join(',');
   if (queried !== declared) {
     throw new Error(
       `Layer lists out of sync.\n  overpass.js: ${queried}\n  geometry.js: ${declared}`

@@ -2,7 +2,7 @@
 
 Generates print-ready city map posters from OpenStreetMap data, in the style of
 the Scandinavian monochrome map poster. A Node CLI, plus a static browser picker
-at city-posters.ondrejsevcik.com. Only the deployed picker has a build step.
+at city-poster.ondrejsevcik.com. Only the deployed picker has a build step.
 
 Target output: **50×70 cm at 300 DPI** (5906 × 8268 px), plus vector SVG and a
 PDF sized to exact trim.

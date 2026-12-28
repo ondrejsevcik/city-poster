@@ -18,7 +18,7 @@
     "type": "git",
     "url": "git+https://github.com/ondrejsevcik/city-poster.git"
   },
-  "homepage": "https://city-posters.ondrejsevcik.com",
+  "homepage": "https://city-poster.ondrejsevcik.com",
   "type": "module",
   "bin": {
     "city-poster": "src/cli.js"

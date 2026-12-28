@@ -15,6 +15,7 @@ src/
   library.js    Local city data: download once to data/, work offline after.
   compact.js    Shrinks downloaded data before it is written.
   overpass.js   Overpass API client + Nominatim geocoding. Mirror rotation.
+  coastline.js  Builds sea polygons from coastline ways.
   geometry.js   OSM elements -> GeoJSON -> projected SVG path data.
   styles.js     Visual styles. Stroke widths in MILLIMETRES, plus draw order.
   render.js     SVG composition: map viewport + typography + frame + credit.
@@ -53,10 +54,10 @@ node src/cli.js -c "Innsbruck, Austria" --center 47.2683,11.3913 --span 0.055 \
 
 ## City data
 
-Three demo cities are committed to `data/` so the project works straight after
-cloning, with no network: **Innsbruck** (the default), **Prague** and
-**Tallinn**. Anything else is downloaded with `fetch` and stays local —
-`.gitignore` ignores `data/*` except those three files and `data/LICENSE.md`.
+Nine cities are committed to `data/` so the project works straight after
+cloning, with no network. They are listed below; **Innsbruck** is the default.
+Anything else is downloaded with `fetch` and stays local — `.gitignore` ignores
+`data/*` except those files and `data/LICENSE.md`.
 To publish another city, add it to the allow-list in `.gitignore`.
 
 Files are written as `data/<slug>.json.gz`; plain `.json` from older downloads
@@ -74,9 +75,15 @@ objects.
 
 | City | raw | gzipped |
 |---|---|---|
+| Brno, Czechia | 24.4 MB | 4.6 MB |
+| Copenhagen, Denmark | 26.8 MB | 5.2 MB |
 | Innsbruck, Austria | 13.2 MB | 2.6 MB |
+| New York, USA | 35.5 MB | 6.3 MB |
+| Ostrava, Czechia | 14.3 MB | 2.7 MB |
 | Prague, Czechia | 50.1 MB | 9.7 MB |
-| Tallinn, Estonia | 22.2 MB | 4.5 MB |
+| Sydney, Australia | 20.5 MB | 3.8 MB |
+| Tallinn, Estonia | 22.3 MB | 4.5 MB |
+| Vienna, Austria | 53.1 MB | 10.2 MB |
 
 The data is © OpenStreetMap contributors under the ODbL (`data/LICENSE.md`).
 `render.js` puts that credit on every poster by default; keep it there.
@@ -88,17 +95,17 @@ show mostly farmland around Ostrava, or only midtown for New York. Very large
 extents (New York, Sydney) are best fetched **without buildings** — the
 footprint count dominates the download for little gain at poster scale.
 
-| City | center | span | buildings | bundled |
-|---|---|---|---|---|
-| Innsbruck, Austria | `47.2683,11.3913` | `0.09` | yes | yes |
-| Prague, Czechia | `50.0755,14.4378` | `0.11` | yes | yes |
-| Tallinn, Estonia | `59.4370,24.7536` | `0.10` | yes | yes |
-| Vienna, Austria | `48.2082,16.3738` | `0.10` | yes | |
-| Copenhagen, Denmark | `55.6761,12.5683` | `0.09` | yes | |
-| Brno, Czechia | `49.1951,16.6068` | `0.09` | yes | |
-| Ostrava, Czechia | `49.8209,18.2625` | `0.09` | yes | |
-| New York, USA | `40.7300,-73.9800` | `0.16` | **no** | |
-| Sydney, Australia | `-33.8688,151.2093` | `0.14` | **no** | |
+| City | center | span | buildings |
+|---|---|---|---|
+| Innsbruck, Austria | `47.2683,11.3913` | `0.09` | yes |
+| Prague, Czechia | `50.0755,14.4378` | `0.11` | yes |
+| Tallinn, Estonia | `59.4370,24.7536` | `0.10` | yes |
+| Vienna, Austria | `48.2082,16.3738` | `0.10` | yes |
+| Copenhagen, Denmark | `55.6761,12.5683` | `0.09` | yes |
+| Brno, Czechia | `49.1951,16.6068` | `0.09` | yes |
+| Ostrava, Czechia | `49.8209,18.2625` | `0.09` | yes |
+| New York, USA | `40.7300,-73.9800` | `0.16` | **no** |
+| Sydney, Australia | `-33.8688,151.2093` | `0.14` | **no** |
 
 ## Non-obvious things that will bite you
 
@@ -130,6 +137,13 @@ single `d` string. With 18k buildings as separate elements, renderers crawl.
 
 **Oversized areas are dropped** (>1.5× the crop). An alpine `landuse=forest`
 relation can be larger than the map and contributes only a flat grey wash.
+Water is exempt: a river polygon is far longer than the map, and dropping it
+once erased the Danube from Vienna and the Vltava from tight Prague crops.
+
+**The sea has no polygon in OSM**, only `natural=coastline` ways with water on
+their right. `coastline.js` closes them along the download's bbox, which is why
+`toFeatureGroups()` needs that `bbox`. Never reverse a coastline way. If a line
+ends inside the bbox, the data is incomplete and no sea is drawn at all.
 
 ## Reference poster findings
 
@@ -204,8 +218,8 @@ npx wrangler dev    # serves dist/ with the production headers
         into solid grey — same failure mode as the oversized-area problem.
       - Only worth it for cities with real relief. Flat cities (Copenhagen,
         Amsterdam) would gain nothing, so it should be opt-in per render.
-- [ ] Multipolygon inner rings (holes) are skipped, not cut out. Visible only on
-      lakes with islands.
+- [ ] Multipolygon inner rings (holes) are cut out for water only. Parks and
+      buildings still fill theirs.
 - [ ] Picker has no "add a city" flow — new cities still need a CLI `fetch`.
       The site is static, so this would mean querying Overpass from the browser
       (it allows CORS) and keeping the result client-side.

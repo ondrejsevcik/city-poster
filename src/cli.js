@@ -335,6 +335,7 @@ async function main() {
   const bboxSpan = (bbox[2] - bbox[0]) + (bbox[3] - bbox[1]);
   const featureGroups = toFeatureGroups(osm.elements ?? [], {
     maxAreaSpan: bboxSpan * 1.5,
+    bbox: localRecord?.bbox ?? bbox,
   });
   let total = 0;
   for (const [layer, feats] of [...featureGroups].sort()) {

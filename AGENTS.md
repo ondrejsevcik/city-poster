@@ -1,7 +1,8 @@
 # city-poster
 
 Generates print-ready city map posters from OpenStreetMap data, in the style of
-the Scandinavian monochrome map poster. Node, no build step.
+the Scandinavian monochrome map poster. A Node CLI, plus a static browser picker
+at city-poster.ondrejsevcik.com. Only the deployed picker has a build step.
 
 Target output: **50×70 cm at 300 DPI** (5906 × 8268 px), plus vector SVG and a
 PDF sized to exact trim.
@@ -18,8 +19,14 @@ src/
   styles.js     Visual styles. Stroke widths in MILLIMETRES, plus draw order.
   render.js     SVG composition: map viewport + typography + frame + credit.
   pdf.js        Minimal hand-written PDF writer (embeds the rendered raster).
-  server.js     Web picker backend: serves web/, city data, and exports.
+                Shared with the browser, so no Node APIs.
+  server.js     Local dev server for the picker. Static files only.
 web/            Picker UI. Imports the same src/ modules in the browser.
+  export.js     PNG/PDF export in the browser, drawn in strips.
+  _headers      Response headers Cloudflare applies (CSP, caching).
+scripts/
+  build.js      Bundles the picker and city data into dist/ for deployment.
+wrangler.jsonc  Cloudflare Workers static-assets config. No Worker script.
 ```
 
 Pipeline:
@@ -159,6 +166,21 @@ runtime 404), so regenerate it after changing dependencies:
 npm run importmap
 ```
 
+The import map is for the dev server only. The deployed site is bundled:
+
+```bash
+npm run build       # writes dist/
+npx wrangler dev    # serves dist/ with the production headers
+```
+
+- Export never allocates a full-size canvas. iOS Safari caps a canvas at
+  16.7 MP and 50×70 at 300 DPI is 49 MP, so `export.js` draws strips and streams
+  them through `CompressionStream`.
+- City files are served as plain `.gz` and unpacked in `app.js`. Cloudflare
+  rejects assets over 25 MiB, so keep each file below that.
+- The CSP in `web/_headers` only allows this site's own files. Anything loaded
+  from another host needs an entry there, and only `wrangler dev` will show it.
+
 ## Open tasks
 
 - [ ] Ink coverage: measured at matched scale (both resampled to 900px wide),
@@ -182,27 +204,11 @@ npm run importmap
         into solid grey — same failure mode as the oversized-area problem.
       - Only worth it for cities with real relief. Flat cities (Copenhagen,
         Amsterdam) would gain nothing, so it should be opt-in per render.
-- [ ] **Static picker (GitHub Pages).** The preview already renders in the
-      browser; only the server-backed parts need porting:
-      - `/api/cities` → a generated `cities.json`.
-      - `/api/city/:slug` → fetch `data/*.json.gz` and decompress with the
-        browser's native `DecompressionStream('gzip')`. Pages serves `.gz` as
-        a plain file (no `Content-Encoding`), so decompress manually.
-      - PNG export uses `sharp` (Node-only) → rasterise the SVG on a canvas.
-        50×70 at 300 DPI is ~49 MP: fine in Chrome/Firefox, but Safari
-        (especially iOS) caps canvas size, so it may need a lower DPI there.
-      - `pdf.js` uses `node:zlib` and `Buffer` → `CompressionStream('deflate')`
-        and `Uint8Array`. The PDF writer itself is plain code.
-      - The import map points at `/node_modules/` → vendor the browser deps or
-        use a CDN.
-      - Fetching new cities could call Overpass from the browser (it allows
-        CORS) but nothing would persist; offering only the bundled cities is
-        a fine first version.
-      - Deploy with a GitHub Actions workflow on push.
 - [ ] Multipolygon inner rings (holes) are skipped, not cut out. Visible only on
       lakes with islands.
 - [ ] Picker has no "add a city" flow — new cities still need a CLI `fetch`.
-      A form posting to a `/api/fetch` route would close the loop.
+      The site is static, so this would mean querying Overpass from the browser
+      (it allows CORS) and keeping the result client-side.
 - [ ] Large cities are slower in the picker: Innsbruck (~55k elements) renders
       in ~100 ms, Prague (~200k) in ~250-400 ms, and the initial load of a
       large city takes a few seconds. Grouping is cached across pans but

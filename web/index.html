@@ -3,14 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>city-poster · picker</title>
+<title>City Poster</title>
+<meta name="description" content="Turn a city into a minimal, print-ready map poster. Frame the map, pick a style and download a PDF, PNG or SVG. Free, no account.">
+<meta name="theme-color" content="#14151a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='10' y='2' width='44' height='60' rx='3' fill='white' stroke='%230f0f0f' stroke-width='3'/%3E%3Cpath d='M17 18 47 31M25 9 36 43M17 38 47 14' stroke='%230f0f0f' stroke-width='3' fill='none'/%3E%3Cpath d='M21 52H43' stroke='%230f0f0f' stroke-width='5'/%3E%3C/svg%3E">
+<link rel="canonical" href="https://city-poster.ondrejsevcik.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://city-poster.ondrejsevcik.com/">
+<meta property="og:title" content="City Poster">
+<meta property="og:description" content="Turn a city into a minimal, print-ready map poster. Frame the map, pick a style and download a PDF, PNG or SVG. Free, no account.">
+<meta property="og:image" content="https://city-poster.ondrejsevcik.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Map posters of Innsbruck, Prague and Tallinn in three styles">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/web/style.css">
 
 <!--
   Import map so the browser can resolve the same bare specifiers the Node code
   uses ("d3-geo"), letting src/geometry.js and src/render.js be imported here
-  unmodified. That is what keeps the preview and the export byte-identical in
-  behaviour — there is no separate browser implementation to drift.
+  unmodified, so there is no separate browser implementation to drift. Only the
+  dev server uses this: `npm run build` bundles the modules and strips the map.
+
   This must list the TRANSITIVE closure, not just direct imports: the browser
   resolves specifiers lazily per module, so d3-array's own dependency on
   internmap only surfaces once d3-array is parsed. Regenerate with:

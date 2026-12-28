@@ -3,6 +3,10 @@ node_modules/
 # Generated posters
 output/
 
+# Static site build, and wrangler's local state
+dist/
+.wrangler/
+
 # Overpass response cache, keyed by query hash. Raw and uncompacted —
 # data/ is the durable copy, this is just a scratch layer.
 .cache/

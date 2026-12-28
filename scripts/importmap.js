@@ -76,8 +76,8 @@ const updated = html.replace(
   `<script type="importmap">\n${json}\n</script>`
 );
 
-if (updated === html) {
-  console.error('Could not find an <script type="importmap"> block to replace.');
+if (!html.includes('<script type="importmap">')) {
+  console.error('Could not find a <script type="importmap"> block to replace.');
   process.exit(1);
 }
 

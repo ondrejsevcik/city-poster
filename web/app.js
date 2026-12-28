@@ -8,9 +8,10 @@
  * The only concession to interactivity is layer detail — see `previewLayers`.
  */
 
-import { toFeatureGroups } from '/src/geometry.js';
-import { STYLES, getStyle } from '/src/styles.js';
-import { renderPoster, getPaperSize, formatCoord, PAPER_SIZES } from '/src/render.js';
+import { toFeatureGroups } from '../src/geometry.js';
+import { STYLES, getStyle } from '../src/styles.js';
+import { renderPoster, getPaperSize, formatCoord, PAPER_SIZES } from '../src/render.js';
+import { exportRaster } from './export.js';
 
 // ---------------------------------------------------------------- state
 
@@ -68,6 +69,27 @@ function currentBbox() {
   ];
 }
 
+/**
+ * Keep the crop inside the downloaded area, so nobody frames an empty corner.
+ * At the widest zoom the crop fills the area in one direction exactly.
+ */
+function clampView() {
+  const [south, west, north, east] = state.record.bbox;
+  const { aspect } = mapAspectFor(state.size);
+  const cosLat = Math.cos((state.center[0] * Math.PI) / 180);
+
+  const maxSpan = Math.min(north - south, ((east - west) * cosLat) / aspect);
+  state.span = Math.min(maxSpan, Math.max(0.004, state.span));
+
+  const halfLat = state.span / 2;
+  const halfLon = (state.span * aspect) / cosLat / 2;
+  const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)));
+  state.center = [
+    clamp(state.center[0], south + halfLat, north - halfLat),
+    clamp(state.center[1], west + halfLon, east - halfLon),
+  ];
+}
+
 /** Layers to draw, given the checkboxes. */
 function activeLayers() {
   const base = ['motorway', 'primary', 'secondary', 'minor', 'water', 'waterway'];
@@ -92,11 +114,13 @@ let lastRenderMs = 0;
  */
 let cachedGroups = null;
 let cachedKey = '';
+let currentSvg = '';
 
 function renderNow() {
   if (!state.record) return;
   const t0 = performance.now();
 
+  clampView();
   const bbox = currentBbox();
   const layers = activeLayers();
 
@@ -111,7 +135,7 @@ function renderNow() {
     cachedKey = key;
   }
 
-  const svg = renderPoster({
+  currentSvg = renderPoster({
     featureGroups: cachedGroups,
     bbox,
     style: getStyle(state.style),
@@ -128,12 +152,7 @@ function renderNow() {
     fade: state.fade,
   });
 
-  posterEl.innerHTML = svg;
-
-  // Tag the map group so CSS can give it the grab cursor, and so the drag
-  // handler knows which element is the map.
-  const g = posterEl.querySelector('svg > g');
-  if (g) g.setAttribute('data-map', '');
+  posterEl.innerHTML = currentSvg;
 
   lastRenderMs = performance.now() - t0;
   updateReadout();
@@ -182,6 +201,21 @@ function updateReadout() {
 // ---------------------------------------------------------------- interaction
 
 /**
+ * Whether a pointer event falls on the map area. Compares coordinates rather
+ * than the event's target: blank ground between streets has no SVG element of
+ * its own, and it has to be draggable too.
+ */
+function isOverMap(e) {
+  const rect = posterEl.querySelector('svg')?.getBoundingClientRect();
+  if (!rect) return false;
+  const { mapW, mapH, W, m } = mapAspectFor(state.size);
+  const pxPerUnit = rect.width / W;
+  const x = (e.clientX - rect.left) / pxPerUnit - m;
+  const y = (e.clientY - rect.top) / pxPerUnit - m;
+  return x >= 0 && x <= mapW && y >= 0 && y <= mapH;
+}
+
+/**
  * Drag to pan.
  *
  * We convert pixel movement into degrees using the ratio between the map
@@ -194,8 +228,7 @@ function installDrag() {
   let startX = 0, startY = 0, startCenter = null;
 
   const onDown = (e) => {
-    const map = e.target.closest('[data-map]');
-    if (!map) return;               // only the map is draggable, not the type
+    if (dragging || !isOverMap(e)) return;   // only the map drags, not the type
     dragging = true;
     startX = e.clientX;
     startY = e.clientY;
@@ -242,60 +275,53 @@ function installDrag() {
   };
 
   posterEl.addEventListener('pointerdown', onDown);
+  posterEl.addEventListener('pointermove', (e) => {
+    posterEl.classList.toggle('over-map', isOverMap(e));
+  });
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
 }
 
-/** Zoom by a multiplicative step, clamped to sane poster crops. */
+/** Zoom by a multiplicative step. clampView() keeps it within the data. */
 function zoomBy(factor) {
-  const next = state.span * factor;
-  state.span = Math.min(0.6, Math.max(0.004, next));
+  state.span *= factor;
   scheduleRender();
 }
 
 // ---------------------------------------------------------------- export
 
 async function download(format) {
+  if (!state.record) return;        // still loading the first city
   const buttons = ['dl-pdf', 'dl-png', 'dl-svg'].map($);
   buttons.forEach((b) => (b.disabled = true));
   const label = { pdf: 'dl-pdf', png: 'dl-png', svg: 'dl-svg' }[format];
   const original = $(label).textContent;
   $(label).textContent = 'Rendering…';
+  const filename = `${state.city}-${state.style}-${state.size}.${format}`;
 
   try {
-    const res = await fetch('/api/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        city: state.city,
-        center: state.center,
-        span: state.span,
-        style: state.style,
-        size: state.size,
-        layers: activeLayers(),
-        title: state.title || undefined,
-        subtitle: state.subtitle || undefined,
-        frame: state.frame,
-        coords: state.coords,
-        fade: state.fade,
-        format,
-        dpi: Number($('dpi').value),
-      }),
-    });
+    renderNow();                    // pick up any change still waiting a frame
+    const blob = format === 'svg'
+      ? new Blob([currentSvg], { type: 'image/svg+xml' })
+      : await exportRaster({
+          svg: currentSvg,
+          size: getPaperSize(state.size),
+          dpi: Number($('dpi').value),
+          format,
+          background: getStyle(state.style).background,
+          onProgress: (done) => {
+            $(label).textContent = `Rendering… ${Math.round(done * 100)}%`;
+          },
+        });
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      throw new Error(err.error ?? 'export failed');
-    }
-
-    const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${state.city}-${state.style}-${state.size}.${format}`;
+    a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    // Safari reads the blob after click() returns, so do not revoke it yet.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (err) {
     statusEl.textContent = `export failed: ${err.message}`;
   } finally {
@@ -306,14 +332,41 @@ async function download(format) {
 
 // ---------------------------------------------------------------- boot
 
-async function loadCity(slug) {
-  statusEl.textContent = 'loading city…';
-  const res = await fetch(`/api/city/${encodeURIComponent(slug)}`);
-  if (!res.ok) throw new Error(`could not load ${slug}`);
+let cities = [];
 
-  state.record = await res.json();
+/**
+ * City files are gzipped JSON, unpacked here so any static host can serve them
+ * as plain files. Checking the magic bytes covers uncompressed .json downloads
+ * and hosts that already decode .gz in transit.
+ */
+async function fetchRecord(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  const isGzip = head[0] === 0x1f && head[1] === 0x8b;
+  return new Response(
+    isGzip ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob
+  ).json();
+}
+
+let loadingSlug = null;
+
+async function loadCity(slug) {
+  loadingSlug = slug;
+  statusEl.textContent = 'loading city…';
+  let record;
+  try {
+    record = await fetchRecord(cities.find((c) => c.slug === slug).url);
+  } catch (err) {
+    if (loadingSlug === slug) statusEl.textContent = `could not load this city: ${err.message}`;
+    return;
+  }
+  if (loadingSlug !== slug) return;   // another city was picked meanwhile
+
+  state.record = record;
   state.city = slug;
-  state.center = [...state.record.center];
+  state.center = [...record.center];
   cachedKey = '';
 
   // Disable layer toggles the download does not contain, so the UI cannot
@@ -334,8 +387,9 @@ async function loadCity(slug) {
 const DEFAULT_CITY = 'innsbruck-austria';
 
 async function init() {
-  const res = await fetch('/api/cities');
-  const { cities, sizes } = await res.json();
+  const res = await fetch('/data/cities.json');
+  if (!res.ok) throw new Error('could not load the list of cities');
+  cities = await res.json();
 
   if (!cities.length) {
     statusEl.textContent =
@@ -361,9 +415,9 @@ async function init() {
   styleSel.value = state.style;
 
   const sizeSel = $('size');
-  for (const key of Object.keys(sizes)) {
+  for (const key of Object.keys(PAPER_SIZES)) {
     const opt = document.createElement('option');
-    const [w, h] = sizes[key];
+    const [w, h] = PAPER_SIZES[key];
     opt.value = key;
     opt.textContent = `${key}  (${w}×${h} mm)`;
     sizeSel.append(opt);

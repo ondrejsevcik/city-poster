@@ -21,8 +21,10 @@ cd city-poster
 npm install
 ```
 
-Three cities are bundled and work offline straight away: **Innsbruck**,
-**Prague** and **Tallinn**.
+Nine cities are bundled and work offline straight away: **Brno**,
+**Copenhagen**, **Innsbruck**, **New York**, **Ostrava**, **Prague**,
+**Sydney**, **Tallinn** and **Vienna**. New York and Sydney come without
+building footprints, to keep their files small.
 
 ## Interactive picker
 
@@ -57,7 +59,7 @@ Run `node src/cli.js --help` for all options.
 Any other city is downloaded once from OpenStreetMap and then renders offline:
 
 ```bash
-node src/cli.js fetch "Copenhagen, Denmark" --center 55.6761,12.5683 --span 0.09
+node src/cli.js fetch "Salzburg, Austria" --center 47.8009,13.0448 --span 0.08
 node src/cli.js list
 ```
 
@@ -140,7 +142,12 @@ this, and the same trap applies to the bbox polygon in `buildProjection()`.
 
 **Oversized areas are dropped.** A single `landuse=forest` relation around an
 alpine city can be larger than the map. Areas spanning more than 1.5× the bbox
-contribute nothing but a flat wash, so they are filtered out.
+contribute nothing but a flat wash, so they are filtered out. Water is kept:
+a river's polygon runs far past the map, and it still belongs on the poster.
+
+**The sea is built from coastlines.** OSM has no polygon for the sea, only
+coastline ways with water on their right. `src/coastline.js` joins them, cuts
+them at the edge of the downloaded area and closes them on the water side.
 
 **City data is compacted and gzipped.** Coordinates are rounded to ~11 cm and
 tags the renderer never reads are dropped, then the file is gzipped. Prague goes
@@ -165,8 +172,10 @@ its certificate. To run the built site locally with the production headers, use
 
 ## Notes
 
-- Multipolygon inner rings (holes) are skipped rather than cut out. Visible only
-  on lakes with islands.
+- Holes in areas are cut out for water, where they are islands, but not for
+  parks or buildings.
+- City files downloaded before the sea was supported have no coastline. Run
+  `fetch` again to add it.
 - The typographic block is rasterized into PNG/PDF output. If a print shop wants
   live text, hand them the SVG.
 

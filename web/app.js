@@ -131,6 +131,7 @@ function renderNow() {
   if (key !== cachedKey) {
     cachedGroups = toFeatureGroups(state.record.elements, {
       maxAreaSpan: bboxSpan * 1.5,
+      bbox: state.record.bbox,
     });
     cachedKey = key;
   }

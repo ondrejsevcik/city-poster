@@ -51,6 +51,7 @@ export const LAYER_QUERIES = {
     'way["waterway"="riverbank"]',
     'relation["waterway"="riverbank"]',
     'way["landuse"="reservoir"]',
+    'way["natural"="coastline"]',   // the sea; filled by coastline.js
   ],
   waterway: ['way["waterway"~"^(river|stream|canal)$"]'],
 

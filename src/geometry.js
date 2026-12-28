@@ -4,6 +4,7 @@
 
 import { geoMercator, geoPath } from 'd3-geo';
 import { AREA_LAYERS } from './styles.js';
+import { seaRings } from './coastline.js';
 
 /**
  * Decide which layer an OSM element belongs to, by re-testing its tags against
@@ -179,8 +180,17 @@ function normalizeCoords(geom) {
   return out;
 }
 
-export function toFeatureGroups(elements, { maxAreaSpan = 0.5 } = {}) {
+/**
+ * `bbox` is the area `elements` was downloaded for. It is needed to fill the
+ * sea, which has no polygon of its own; see coastline.js.
+ */
+export function toFeatureGroups(elements, { maxAreaSpan = 0.5, bbox = null } = {}) {
   const groups = new Map();
+  const coastline = [];
+
+  // Water is exempt: a river's polygon runs far past the map in both
+  // directions, and dropping it would erase the Danube from Vienna.
+  const isOversized = (layer, coords) => layer !== 'water' && span(coords) > maxAreaSpan;
 
   const push = (layer, geometry) => {
     if (!groups.has(layer)) groups.set(layer, []);
@@ -188,6 +198,11 @@ export function toFeatureGroups(elements, { maxAreaSpan = 0.5 } = {}) {
   };
 
   for (const el of elements) {
+    if (el.tags?.natural === 'coastline' && el.type === 'way' && el.geometry) {
+      const coords = normalizeCoords(el.geometry);
+      if (coords.length > 1) coastline.push(coords);
+    }
+
     const layer = classify(el.tags);
     if (!layer) continue;
     const isArea = AREA_LAYERS.has(layer);
@@ -201,20 +216,31 @@ export function toFeatureGroups(elements, { maxAreaSpan = 0.5 } = {}) {
         // A single area larger than the whole map contributes nothing but a
         // flat wash over the entire poster — typically an alpine forest or a
         // regional landuse polygon that merely overlaps our bbox.
-        if (span(coords) > maxAreaSpan) continue;
+        if (isOversized(layer, coords)) continue;
         push(layer, { type: 'Polygon', coordinates: [toClockwise(coords)] });
       } else if (!isArea) {
         push(layer, { type: 'LineString', coordinates: coords });
       }
     } else if (el.type === 'relation' && el.members) {
       if (isArea) {
-        // Outer rings only. Holes would need even-odd fill handling; skipping
-        // them is safer than painting a solid blob over a lake with islands.
+        // Holes are only cut for water, where they are islands. Winding does
+        // the work: a counter-clockwise ring subtracts from the fill.
+        const holes = layer === 'water'
+          ? assembleRings(el.members.filter((m) => m.role === 'inner'))
+              .filter(isClosed)
+              .map((ring) => [...toClockwise(ring)].reverse())
+          : [];
+        const rings = [];
         const outers = el.members.filter((m) => m.role !== 'inner');
         for (const ring of assembleRings(outers)) {
           if (!isClosed(ring)) continue;
-          if (span(ring) > maxAreaSpan) continue;
-          push(layer, { type: 'Polygon', coordinates: [toClockwise(ring)] });
+          if (isOversized(layer, ring)) continue;
+          rings.push(toClockwise(ring));
+        }
+        if (holes.length && rings.length) {
+          push(layer, { type: 'Polygon', coordinates: [...rings, ...holes] });
+        } else {
+          for (const ring of rings) push(layer, { type: 'Polygon', coordinates: [ring] });
         }
       } else {
         for (const member of el.members) {
@@ -226,6 +252,9 @@ export function toFeatureGroups(elements, { maxAreaSpan = 0.5 } = {}) {
       }
     }
   }
+
+  const sea = bbox ? seaRings(coastline, bbox) : [];
+  if (sea.length) push('water', { type: 'Polygon', coordinates: sea });
 
   return groups;
 }

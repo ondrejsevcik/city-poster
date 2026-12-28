@@ -3,7 +3,7 @@
 Print-ready city map posters generated from OpenStreetMap data, in a minimal
 monochrome style.
 
-**[Make one in your browser → city-poster.ondrejsevcik.com](https://city-poster.ondrejsevcik.com)**
+**[Make one in your browser → city-posters.ondrejsevcik.com](https://city-posters.ondrejsevcik.com)**
 
 ![The picker with a poster of Prague, and controls for city, style, size, layers and download](docs/screenshot.png)
 

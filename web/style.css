@@ -58,15 +58,18 @@ main {
 
 .stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 
-.poster-wrap { position: relative; display: inline-block; }
+/* The whole poster stays visible while framing, so its height is capped to the
+   window. The second limit keeps tall windows from pushing the panel off
+   screen: 476px is the panel, the gaps and the zoom buttons, 1.29 the squarest
+   paper size (letter). The width is spelled out, from the paper's proportions
+   set by app.js, because Safari keeps a stale one when a window shrinks. */
+.poster-wrap {
+  position: relative;
+  width: calc(max(420px, min(100vh - 190px, (100vw - 476px) * 1.29)) * var(--paper, 0.714));
+}
 
-/* The poster keeps its real aspect ratio; height is capped to the viewport so
-   the whole thing stays visible while framing. The second limit keeps tall
-   windows from pushing the panel off screen: 476px is the panel, the gaps and
-   the zoom buttons, 1.29 the squarest paper size (letter). */
 .poster {
-  height: min(100vh - 190px, (100vw - 476px) * 1.29);
-  min-height: 420px;
+  aspect-ratio: var(--paper, 0.714);
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
   border-radius: 2px;
   overflow: hidden;
@@ -78,7 +81,7 @@ main {
   -webkit-user-select: none;
 }
 
-.poster svg { display: block; height: 100%; width: auto; }
+.poster svg { display: block; height: 100%; width: 100%; }
 
 /* Only the map area is interactive — the typography and frame are not. */
 .poster.over-map { cursor: grab; }
@@ -207,7 +210,8 @@ button.small { padding: 5px 9px; font-size: 12px; }
 @media (max-width: 900px) {
   header { flex-wrap: wrap; gap: 4px 16px; padding: 12px 16px; }
   main { grid-template-columns: minmax(0, 1fr); padding: 16px; }
-  .poster { height: auto; min-height: 0; }
+  .poster-wrap { width: auto; }
+  .poster { aspect-ratio: auto; }
   /* Leaves page visible below the poster, so there is somewhere to scroll. */
   .poster svg { width: auto; height: auto; max-width: 100%; max-height: 70vh; }
   .panel { position: static; }

@@ -22,7 +22,7 @@ const state = {
   span: 0.055,         // degrees of latitude — the crop height
   style: 'nordic',
   size: '50x70',
-  layers: { building: false, path: false, green: true, rail: true },
+  layers: { building: false, path: false, contour: false, green: true, rail: true },
   frame: true,
   coords: true,
   fade: 0.18,
@@ -107,6 +107,7 @@ function activeLayers() {
   if (state.layers.rail) base.push('rail');
   if (state.layers.path) base.push('path');
   if (state.layers.building) base.push('building');
+  if (state.layers.contour) base.push('contour');
   return base;
 }
 
@@ -119,12 +120,8 @@ let lastRenderMs = 0;
 /**
  * Render the poster into the DOM.
  *
- * Feature grouping is the expensive step (it walks every element), so we cache
- * it and only recompute when the crop or layer set actually changes — not on
- * every style tweak.
  */
 let cachedGroups = null;
-let cachedKey = '';
 let currentSvg = '';
 
 function renderNow() {
@@ -135,17 +132,9 @@ function renderNow() {
   const bbox = currentBbox();
   const layers = activeLayers();
 
-  // Grouping depends on the crop only through maxAreaSpan, so key on that plus
-  // the layer set rather than the exact bbox — panning then reuses the cache.
-  const bboxSpan = (bbox[2] - bbox[0]) + (bbox[3] - bbox[1]);
-  const key = `${state.city}|${bboxSpan.toFixed(4)}|${layers.join(',')}`;
-  if (key !== cachedKey) {
-    cachedGroups = toFeatureGroups(state.record.elements, {
-      maxAreaSpan: bboxSpan * 1.5,
-      bbox: state.record.bbox,
-    });
-    cachedKey = key;
-  }
+  // Grouping walks every element but does not depend on the view, so it runs
+  // once per city.
+  cachedGroups ??= toFeatureGroups(state.record.elements, { bbox: state.record.bbox });
 
   currentSvg = renderPoster({
     featureGroups: cachedGroups,
@@ -164,6 +153,8 @@ function renderNow() {
     fade: state.fade,
   });
 
+  const [paperW, paperH] = getPaperSize(state.size);
+  posterEl.parentElement.style.setProperty('--paper', paperW / paperH);
   posterEl.innerHTML = currentSvg;
 
   lastRenderMs = performance.now() - t0;
@@ -198,6 +189,7 @@ function updateReadout() {
   if (state.layers.green && state.layers.rail) {
     if (state.layers.building) parts.push('--buildings');
     if (state.layers.path) parts.push('--paths');
+    if (state.layers.contour) parts.push('--contours');
   } else {
     // The CLI draws both by default; only an explicit list leaves one out.
     parts.push(`--layers ${activeLayers().join(',')}`);
@@ -411,11 +403,11 @@ async function loadCity(slug) {
   state.record = record;
   state.city = slug;
   state.center = [...record.center];
-  cachedKey = '';
+  cachedGroups = null;
 
   // Disable layer toggles the download does not contain, so the UI cannot
   // promise detail the data lacks.
-  for (const [layer, id] of [['building', 'l-building'], ['path', 'l-path']]) {
+  for (const [layer, id] of [['building', 'l-building'], ['path', 'l-path'], ['contour', 'l-contour']]) {
     const el = $(id);
     const has = state.record.layers?.includes(layer);
     el.disabled = !has;
@@ -476,7 +468,7 @@ async function init() {
   sizeSel.onchange = () => { state.size = sizeSel.value; scheduleRender(); };
 
   for (const [layer, id] of Object.entries({
-    building: 'l-building', path: 'l-path', green: 'l-green', rail: 'l-rail',
+    building: 'l-building', path: 'l-path', contour: 'l-contour', green: 'l-green', rail: 'l-rail',
   })) {
     $(id).onchange = (e) => { state.layers[layer] = e.target.checked; scheduleRender(); };
   }

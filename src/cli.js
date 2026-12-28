@@ -60,6 +60,7 @@ function parseArgs(argv) {
     layers: null,
     buildings: false,
     paths: false,
+    contours: false,
     zoom: 1.0,
     span: null,
     center: null,
@@ -87,6 +88,7 @@ function parseArgs(argv) {
       case '--layers':               args.layers = next().split(',').map((s) => s.trim()); break;
       case '--buildings':            args.buildings = true; break;
       case '--paths':                args.paths = true; break;
+      case '--contours':             args.contours = true; break;
       case '--zoom': case '-z':      args.zoom = parseNumber(arg, next(), 0.01, 1000); break;
       case '--span':                 args.span = parseSpan(next()); break;
       case '--center':               args.center = parseCenter(next()); break;
@@ -115,6 +117,7 @@ city-poster — generate print-ready city map posters from OpenStreetMap
 
 USAGE
   node src/cli.js fetch "Innsbruck, Austria"     download once, work offline
+  node src/cli.js contours "Innsbruck, Austria"  add terrain to a downloaded city
   node src/cli.js list                           show downloaded cities
   node src/cli.js --city "Innsbruck, Austria"    render a poster
 
@@ -143,6 +146,8 @@ STYLE
                         ${ALL_LAYERS.join(', ')}
   --buildings           Include building footprints. Much slower, much richer.
   --paths               Include footpaths and tracks.
+  --contours            Include terrain contours. Needs a city fetched with
+                        --contours, or run "contours" on one you have.
   --font <family>       CSS font-family for the title block.
 
 TEXT
@@ -242,6 +247,7 @@ async function cmdFetch(argv) {
       case '--center':       opts.center = parseCenter(flagValue(argv, i++)); break;
       case '--span':         opts.span = parseSpan(flagValue(argv, i++)); break;
       case '--no-buildings': opts.buildings = false; break;
+      case '--contours':     opts.contours = true; break;
       default:
         if (argv[i].startsWith('-')) throw new Error(`Unknown flag: ${argv[i]}`);
         if (place) throw new Error(`Unexpected "${argv[i]}". Put names with spaces in quotes: "New York, USA"`);
@@ -253,6 +259,15 @@ async function cmdFetch(argv) {
   step(`Downloading ${place}`);
   await fetchCity(place, { ...opts, onProgress: log });
   console.log('\n✓ saved — renders from this city are now offline and instant\n');
+}
+
+/** `contours <city>` — add terrain contours to a downloaded city. */
+async function cmdContours(argv) {
+  const { addContours } = await import('./library.js');
+  if (argv.length !== 4) throw new Error('Usage: node src/cli.js contours "City, Country"');
+  step(`Adding contours to ${argv[3]}`);
+  await addContours(argv[3], { onProgress: log });
+  console.log('\n✓ saved — render with --contours\n');
 }
 
 /** `list` — show downloaded cities. */
@@ -277,6 +292,7 @@ async function main() {
   const sub = argv[2];
 
   if (sub === 'fetch') return cmdFetch(argv);
+  if (sub === 'contours') return cmdContours(argv);
   if (sub === 'list') return cmdList();
 
   const args = parseArgs(argv);
@@ -295,6 +311,7 @@ async function main() {
   let layers = args.layers ?? [...DEFAULT_LAYERS];
   if (args.buildings && !layers.includes('building')) layers.push('building');
   if (args.paths && !layers.includes('path')) layers.push('path');
+  if (args.contours && !layers.includes('contour')) layers.push('contour');
 
   const unknown = layers.filter((l) => !ALL_LAYERS.includes(l));
   if (unknown.length) throw new Error(`Unknown layers: ${unknown.join(', ')}`);
@@ -352,17 +369,25 @@ async function main() {
   // --- Source the OSM elements -------------------------------------------
   // With local data we already hold every layer for a generous bbox, so
   // reframing is pure computation. Elements outside the crop are harmless:
-  // the SVG clip discards them, and the oversized-area filter below is scaled
-  // to the crop rather than the download.
+  // render.js skips them.
   let osm;
   if (useLocal) {
     step('Using local data (no network)');
     osm = { elements: localRecord.elements };
     const missing = layers.filter((l) => !localRecord.layers.includes(l));
     if (missing.length) {
-      log(`note: ${missing.join(', ')} not in the local download — re-fetch to include`);
+      // Rendering anyway would leave out the very thing that was asked for.
+      const noun = (l) => ({ building: 'buildings', path: 'paths', contour: 'contours' })[l] ?? l;
+      const fix = missing.every((l) => l === 'contour') ? 'contours' : 'fetch';
+      throw new Error(
+        `${localRecord.place} was downloaded without ${missing.map(noun).join(', ')}. ` +
+        `Leave that out, or add it with:  node src/cli.js ${fix} "${localRecord.place}"`
+      );
     }
   } else {
+    if (layers.includes('contour')) {
+      throw new Error(`Contours need a downloaded city:  node src/cli.js fetch "${args.city}" --contours`);
+    }
     step(`Fetching OSM data (${layers.length} layers)`);
     if (layers.includes('building')) {
       log('buildings enabled — this can take a minute');
@@ -374,14 +399,7 @@ async function main() {
 
   // --- Convert ------------------------------------------------------------
   step('Projecting geometry');
-  // Discard filled areas substantially larger than the visible map. Scaled to
-  // the bbox so it adapts from village to metropolis; 1.5x leaves room for
-  // areas that legitimately overflow the frame a little.
-  const bboxSpan = (bbox[2] - bbox[0]) + (bbox[3] - bbox[1]);
-  const featureGroups = toFeatureGroups(osm.elements ?? [], {
-    maxAreaSpan: bboxSpan * 1.5,
-    bbox: localRecord?.bbox ?? bbox,
-  });
+  const featureGroups = toFeatureGroups(osm.elements ?? [], { bbox: localRecord?.bbox ?? bbox });
   let total = 0;
   for (const [layer, feats] of [...featureGroups].sort()) {
     log(`${layer.padEnd(11)} ${String(feats.length).padStart(7)} features`);

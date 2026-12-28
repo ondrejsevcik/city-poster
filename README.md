@@ -73,6 +73,16 @@ mirrors are sometimes down or overloaded. If a fetch fails, try again later. If
 every mirror fails to connect at once, check whether a VPN, proxy or firewall is
 blocking them.
 
+For a city with hills, add terrain contours. They are computed from elevation
+data (about 40 MB per tile, downloaded once) and drawn with `--contours`:
+
+```bash
+node src/cli.js contours "Salzburg, Austria"
+node src/cli.js -c "Salzburg, Austria" --span 0.055 --contours
+```
+
+Innsbruck comes with them.
+
 Downloaded cities are saved to `data/` and are not committed (see `.gitignore`).
 
 ## Key options
@@ -87,6 +97,7 @@ Downloaded cities are saved to `data/` and are not committed (see `.gitignore`).
 | `--style` | `nordic` (default), `midnight`, `blueprint`, `sepia` |
 | `--buildings` | Building footprints. Richer texture, slower |
 | `--paths` | Footpaths and tracks |
+| `--contours` | Terrain contours, if the city has them |
 | `--pdf` | Print-ready PDF at exact trim size |
 | `--fade <0..1>` | How much the map dissolves into the background above the title |
 | `--no-frame` | Drop the double border rule |
@@ -172,8 +183,6 @@ its certificate. To run the built site locally with the production headers, use
 
 ## Notes
 
-- Holes in areas are cut out for water, where they are islands, but not for
-  parks or buildings.
 - City files downloaded before the sea was supported have no coastline. Run
   `fetch` again to add it.
 - The typographic block is rasterized into PNG/PDF output. If a print shop wants
@@ -189,3 +198,8 @@ The bundled city files in `data/` are under the ODbL too (see
 [data/LICENSE.md](data/LICENSE.md)). Every poster carries the
 "© OpenStreetMap contributors" credit by default. Keep it if you publish or sell
 prints.
+
+Terrain contours are produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014
+and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the
+European Union and ESA; all rights reserved. Posters that show them carry this
+credit too.

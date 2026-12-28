@@ -28,6 +28,7 @@ const NORDIC = {
     // reference poster. Below ~2% the poster reads as washed out at viewing
     // distance; above ~6% the hierarchy muddies into grey.
     green:     { order: 10, fill: '#f7f7f7', stroke: null },
+    contour:   { order: 15, stroke: '#a3a3a3', width: 0.16 },
     water:     { order: 20, fill: '#d4d4d4', stroke: null },
     waterway:  { order: 21, stroke: '#c4c4c4', width: 0.40 },
     building:  { order: 30, fill: '#e0e0e0', stroke: null },
@@ -50,6 +51,7 @@ const MIDNIGHT = {
   ink: '#f4f4f4',
   layers: {
     green:     { order: 10, fill: '#191c24', stroke: null },
+    contour:   { order: 15, stroke: '#454c5e', width: 0.15 },
     water:     { order: 20, fill: '#0a1628', stroke: null },
     waterway:  { order: 21, stroke: '#14304f', width: 0.35 },
     building:  { order: 30, fill: '#1c1f28', stroke: null },
@@ -69,6 +71,7 @@ const BLUEPRINT = {
   ink: '#e8f4ff',
   layers: {
     green:     { order: 10, fill: '#122b45', stroke: null },
+    contour:   { order: 15, stroke: '#2f6390', width: 0.15 },
     water:     { order: 20, fill: '#0a1a2c', stroke: null },
     waterway:  { order: 21, stroke: '#2a6a9a', width: 0.35 },
     building:  { order: 30, fill: '#143050', stroke: null },
@@ -88,6 +91,7 @@ const SEPIA = {
   ink: '#3b2f24',
   layers: {
     green:     { order: 10, fill: '#e6ddc7', stroke: null },
+    contour:   { order: 15, stroke: '#b8a684', width: 0.15 },
     water:     { order: 20, fill: '#dcd4c0', stroke: null },
     waterway:  { order: 21, stroke: '#c4b89c', width: 0.35 },
     building:  { order: 30, fill: '#e8dfc9', stroke: null },

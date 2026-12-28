@@ -98,6 +98,7 @@ export async function fetchCity(place, {
   center = null,
   span = null,
   buildings = true,
+  contours = false,
   onProgress = () => {},
 } = {}) {
   if (center && !span) throw new Error('--center needs --span, the height of the area in degrees');
@@ -165,8 +166,30 @@ export async function fetchCity(place, {
   const stats = compactCity(record);
   onProgress(`compacted ${stats.before} -> ${stats.after} renderable elements`);
 
+  if (contours) await attachContours(record, onProgress);
+  await saveRecord(record, onProgress);
+  return record;
+}
+
+/** Replace a record's contour lines with freshly computed ones. */
+async function attachContours(record, onProgress) {
+  const { contourElements } = await import('./contours.js');
+  const lines = await contourElements(record.bbox, { onProgress });
+  onProgress(`${lines.length} contour lines`);
+  record.elements = record.elements.filter((el) => !el.tags?.contour).concat(lines);
+  record.layers = [...record.layers.filter((l) => l !== 'contour'), 'contour'];
+}
+
+/** Add terrain contours to a city that is already downloaded. */
+export async function addContours(slugOrName, { onProgress = () => {} } = {}) {
+  const record = await loadCity(slugOrName);
+  await attachContours(record, onProgress);
+  await saveRecord(record, onProgress);
+}
+
+async function saveRecord(record, onProgress) {
   await mkdir(DATA_DIR, { recursive: true });
-  const path = join(DATA_DIR, `${citySlug(place)}.json.gz`);
+  const path = join(DATA_DIR, `${citySlug(record.place)}.json.gz`);
   const gz = gzipSync(JSON.stringify(record), { level: 9 });
   await writeFile(path, gz);
 
@@ -174,8 +197,6 @@ export async function fetchCity(place, {
   // file; cityPath() prefers .json.gz, so it is harmless, just stale.
   const mb = (gz.length / 1024 / 1024).toFixed(1);
   onProgress(`saved ${path} (${record.elements.length} elements, ${mb} MB gzipped)`);
-
-  return record;
 }
 
 /** Load a previously downloaded city. */

@@ -34,6 +34,16 @@ const $ = (id) => document.getElementById(id);
 const posterEl = $('poster');
 const statusEl = $('status');
 
+/** Show a message and have screen readers read it out. */
+function announce(message) {
+  statusEl.textContent = message;
+  $('live').textContent = message;
+}
+
+/** Double quotes work in every shell, Windows included, unless `s` has specials. */
+const shellQuote = (s) =>
+  /["$`\\!]/.test(s) ? `'${s.replace(/'/g, `'\\''`)}'` : `"${s}"`;
+
 // ---------------------------------------------------------------- helpers
 
 /**
@@ -102,6 +112,7 @@ function activeLayers() {
 
 // ---------------------------------------------------------------- rendering
 
+let loadingSlug = null;    // city being fetched, if any
 let renderTimer = null;
 let lastRenderMs = 0;
 
@@ -169,20 +180,28 @@ function scheduleRender() {
 }
 
 function updateReadout() {
+  if (!state.record) return;        // still loading the first city
   const [lat, lon] = state.center;
   $('out-center').textContent = `${lat.toFixed(4)},${lon.toFixed(4)}`;
   $('out-span').textContent = state.span.toFixed(4);
 
   const parts = [
     'node src/cli.js',
-    `-c "${state.record.place}"`,
+    `-c ${shellQuote(state.record.place)}`,
     `--center ${lat.toFixed(4)},${lon.toFixed(4)}`,
     `--span ${state.span.toFixed(4)}`,
     `--style ${state.style}`,
     `-s ${state.size}`,
   ];
-  if (state.layers.building) parts.push('--buildings');
-  if (state.layers.path) parts.push('--paths');
+  if (state.title) parts.push(`--title ${shellQuote(state.title)}`);
+  if (state.subtitle) parts.push(`--subtitle ${shellQuote(state.subtitle)}`);
+  if (state.layers.green && state.layers.rail) {
+    if (state.layers.building) parts.push('--buildings');
+    if (state.layers.path) parts.push('--paths');
+  } else {
+    // The CLI draws both by default; only an explicit list leaves one out.
+    parts.push(`--layers ${activeLayers().join(',')}`);
+  }
   if (!state.frame) parts.push('--no-frame');
   if (!state.coords) parts.push('--no-coords');
   if (state.fade === 0) parts.push('--no-fade');
@@ -194,7 +213,7 @@ function updateReadout() {
   const n = cachedGroups
     ? [...cachedGroups.values()].reduce((a, b) => a + b.length, 0)
     : 0;
-  statusEl.textContent =
+  if (!loadingSlug) statusEl.textContent =
     `${n.toLocaleString()} features · ${lastRenderMs.toFixed(0)} ms · ` +
     `span ${state.span.toFixed(4)}°`;
 }
@@ -226,21 +245,24 @@ function isOverMap(e) {
  */
 function installDrag() {
   let dragging = false;
+  let pointerId = null;   // a second finger must not move the map too
   let startX = 0, startY = 0, startCenter = null;
 
   const onDown = (e) => {
-    if (dragging || !isOverMap(e)) return;   // only the map drags, not the type
+    if (dragging || e.button !== 0 || !isOverMap(e)) return;   // only the map drags, not the type
     dragging = true;
+    pointerId = e.pointerId;
     startX = e.clientX;
     startY = e.clientY;
     startCenter = [...state.center];
     posterEl.classList.add('dragging');
     posterEl.setPointerCapture?.(e.pointerId);
     e.preventDefault();
+    posterEl.focus({ preventScroll: true });   // so the arrow keys work next
   };
 
   const onMove = (e) => {
-    if (!dragging) return;
+    if (!dragging || e.pointerId !== pointerId) return;
 
     const svg = posterEl.querySelector('svg');
     if (!svg) return;
@@ -269,7 +291,7 @@ function installDrag() {
   };
 
   const onUp = (e) => {
-    if (!dragging) return;
+    if (!dragging || e.pointerId !== pointerId) return;
     dragging = false;
     posterEl.classList.remove('dragging');
     posterEl.releasePointerCapture?.(e.pointerId);
@@ -290,12 +312,28 @@ function zoomBy(factor) {
   scheduleRender();
 }
 
+/** Move by a fraction of the visible map. Positive is north and east. */
+function panBy(north, east) {
+  const [s, w, n, e] = currentBbox();
+  state.center = [state.center[0] + (n - s) * north, state.center[1] + (e - w) * east];
+  scheduleRender();
+}
+
 // ---------------------------------------------------------------- export
+
+let exporting = false;
+
+/** Downloads wait for a pending city, or they would save the previous one. */
+function updateButtons() {
+  for (const id of ['dl-pdf', 'dl-png', 'dl-svg']) {
+    $(id).disabled = exporting || Boolean(loadingSlug) || !state.record;
+  }
+}
 
 async function download(format) {
   if (!state.record) return;        // still loading the first city
-  const buttons = ['dl-pdf', 'dl-png', 'dl-svg'].map($);
-  buttons.forEach((b) => (b.disabled = true));
+  exporting = true;
+  updateButtons();
   const label = { pdf: 'dl-pdf', png: 'dl-png', svg: 'dl-svg' }[format];
   const original = $(label).textContent;
   $(label).textContent = 'Rendering…';
@@ -324,9 +362,10 @@ async function download(format) {
     // Safari reads the blob after click() returns, so do not revoke it yet.
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (err) {
-    statusEl.textContent = `export failed: ${err.message}`;
+    announce(`export failed: ${err.message}`);
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
+    exporting = false;
+    updateButtons();
     $(label).textContent = original;
   }
 }
@@ -351,19 +390,23 @@ async function fetchRecord(url) {
   ).json();
 }
 
-let loadingSlug = null;
-
 async function loadCity(slug) {
   loadingSlug = slug;
-  statusEl.textContent = 'loading city…';
+  updateButtons();
+  announce('loading city…');
   let record;
   try {
     record = await fetchRecord(cities.find((c) => c.slug === slug).url);
   } catch (err) {
-    if (loadingSlug === slug) statusEl.textContent = `could not load this city: ${err.message}`;
+    if (loadingSlug !== slug) return;
+    loadingSlug = null;
+    if (state.city) $('city').value = state.city;   // still the one on screen
+    updateButtons();
+    announce(`could not load this city: ${err.message}`);
     return;
   }
   if (loadingSlug !== slug) return;   // another city was picked meanwhile
+  loadingSlug = null;
 
   state.record = record;
   state.city = slug;
@@ -381,6 +424,8 @@ async function loadCity(slug) {
     if (!has) { el.checked = false; state.layers[layer] = false; }
   }
 
+  updateButtons();
+  $('live').textContent = `${record.place} loaded`;
   renderNow();
 }
 
@@ -456,11 +501,18 @@ async function init() {
     setTimeout(() => ($('copy-cli').textContent = 'Copy'), 1200);
   };
 
-  // Keyboard zoom, matching the on-screen buttons.
+  // Keyboard zoom, matching the on-screen buttons, and panning once the poster
+  // has focus. Shortcuts such as Cmd and + belong to the browser.
   window.addEventListener('keydown', (e) => {
+    if (!state.record || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.matches('input, select, textarea')) return;
     if (e.key === '+' || e.key === '=') zoomBy(1 / 1.25);
     if (e.key === '-' || e.key === '_') zoomBy(1.25);
+    const pan = { ArrowUp: [0.1, 0], ArrowDown: [-0.1, 0], ArrowRight: [0, 0.1], ArrowLeft: [0, -0.1] }[e.key];
+    if (pan && document.activeElement === posterEl) {
+      e.preventDefault();
+      panBy(...pan);
+    }
   });
 
   installDrag();
@@ -470,6 +522,6 @@ async function init() {
 }
 
 init().catch((err) => {
-  statusEl.textContent = `error: ${err.message}`;
+  announce(`error: ${err.message}`);
   console.error(err);
 });

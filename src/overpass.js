@@ -136,6 +136,7 @@ export async function runQuery(query, { onProgress = () => {}, expectNonEmpty = 
 
         if (res.status === 429 || res.status === 504) {
           const wait = 2000 * (attempt + 1);
+          lastError = new Error(`HTTP ${res.status} (server busy)`);
           onProgress(`rate-limited (${res.status}), waiting ${wait / 1000}s`);
           await new Promise((r) => setTimeout(r, wait));
           continue;
@@ -147,6 +148,12 @@ export async function runQuery(query, { onProgress = () => {}, expectNonEmpty = 
 
         const json = await res.json();
         const count = json.elements?.length ?? 0;
+
+        // When a query runs out of time or memory, Overpass still answers 200
+        // with whatever it had found so far. Only this remark gives it away.
+        if (/runtime error/i.test(json.remark ?? '')) {
+          throw new Error(`incomplete result: ${json.remark}`);
+        }
 
         // A mirror can be broken in a way that HTTP status does not reveal:
         // serving an empty or uninitialised database, it returns 200 with a

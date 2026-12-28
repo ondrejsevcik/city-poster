@@ -47,13 +47,16 @@
   <p class="hint">Drag the map to reposition · <kbd>+</kbd> <kbd>−</kbd> to zoom</p>
 </header>
 
+<!-- autocomplete="off": browsers would otherwise restore old values after a
+     reload, while the poster starts from its defaults. -->
 <main>
   <!-- Poster stage -->
   <section class="stage">
     <div class="poster-wrap">
       <!-- The poster is rendered as a live SVG, identical in composition to
            the exported file. Only the map group inside it responds to drag. -->
-      <div id="poster" class="poster"></div>
+      <div id="poster" class="poster" tabindex="0" role="application"
+           aria-label="Map poster. Arrow keys move the map, plus and minus zoom."></div>
 
       <div class="zoom">
         <button id="zoom-in"  title="Zoom in"  aria-label="Zoom in">+</button>
@@ -62,51 +65,53 @@
     </div>
 
     <div id="status" class="status">loading…</div>
+    <!-- Separate from the status line, which changes on every drag. -->
+    <div id="live" class="visually-hidden" role="status"></div>
   </section>
 
   <!-- Controls -->
   <aside class="panel">
     <label class="field">
       <span>City</span>
-      <select id="city"></select>
+      <select autocomplete="off" id="city"></select>
     </label>
 
     <label class="field">
       <span>Style</span>
-      <select id="style"></select>
+      <select autocomplete="off" id="style"></select>
     </label>
 
     <label class="field">
       <span>Size</span>
-      <select id="size"></select>
+      <select autocomplete="off" id="size"></select>
     </label>
 
     <fieldset class="field">
       <legend>Layers</legend>
-      <label class="check"><input type="checkbox" id="l-building"> Buildings</label>
-      <label class="check"><input type="checkbox" id="l-path"> Paths &amp; tracks</label>
-      <label class="check"><input type="checkbox" id="l-green" checked> Parks &amp; forest</label>
-      <label class="check"><input type="checkbox" id="l-rail" checked> Railways</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="l-building"> Buildings</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="l-path"> Paths &amp; tracks</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="l-green" checked> Parks &amp; forest</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="l-rail" checked> Railways</label>
     </fieldset>
 
     <fieldset class="field">
       <legend>Poster</legend>
-      <label class="check"><input type="checkbox" id="o-frame" checked> Double frame</label>
-      <label class="check"><input type="checkbox" id="o-coords" checked> Coordinates</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="o-frame" checked> Double frame</label>
+      <label class="check"><input autocomplete="off" type="checkbox" id="o-coords" checked> Coordinates</label>
       <label class="row">
         <span>Fade</span>
-        <input type="range" id="o-fade" min="0" max="0.4" step="0.02" value="0.18">
+        <input autocomplete="off" type="range" id="o-fade" min="0" max="0.4" step="0.02" value="0.18">
       </label>
     </fieldset>
 
     <label class="field">
       <span>Title</span>
-      <input type="text" id="title" placeholder="(city name)">
+      <input autocomplete="off" type="text" id="title" placeholder="(city name)">
     </label>
 
     <label class="field">
       <span>Subtitle</span>
-      <input type="text" id="subtitle" placeholder="(country)">
+      <input autocomplete="off" type="text" id="subtitle" placeholder="(country)">
     </label>
 
     <div class="framing">
@@ -117,7 +122,7 @@
     <div class="actions">
       <label class="row">
         <span>DPI</span>
-        <select id="dpi">
+        <select autocomplete="off" id="dpi">
           <option value="300" selected>300 (print)</option>
           <option value="150">150</option>
           <option value="96">96 (screen)</option>

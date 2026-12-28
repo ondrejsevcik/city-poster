@@ -50,12 +50,16 @@ async function readRecord(path) {
 const ALL = Object.keys(LAYER_QUERIES);
 
 export function citySlug(name) {
-  return name
+  const slug = name
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')   // strip accents so "Zürich" -> "zurich"
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[\u0300-\u036f]/g, '')   // strip accents so "Zürich" -> "zurich"
+    .normalize('NFC')
+    // Keep letters of every script, or "Москва" and "東京" share an empty slug.
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
     .replace(/^-|-$/g, '');
+  if (!slug) throw new Error(`"${name}" has no letters or digits to name a file with`);
+  return slug;
 }
 
 /**
@@ -96,16 +100,19 @@ export async function fetchCity(place, {
   buildings = true,
   onProgress = () => {},
 } = {}) {
+  if (center && !span) throw new Error('--center needs --span, the height of the area in degrees');
+  citySlug(place);   // reject an unusable name before the long download
+
   onProgress(`geocoding "${place}"`);
   const geo = await geocode(place);
   onProgress(geo.displayName);
 
   let bbox;
-  if (center && span) {
+  if (span) {
     // Explicit framing: a square-ish window of `span` degrees latitude around
-    // the given point, longitude widened by 1/cos(lat) so it covers the same
+    // the given (or geocoded) point, longitude widened by 1/cos(lat) so it covers the same
     // ground distance east-west as north-south.
-    const [lat, lon] = center;
+    const [lat, lon] = center ?? [geo.lat, geo.lon];
     const cosLat = Math.cos((lat * Math.PI) / 180);
     bbox = [
       lat - span / 2,

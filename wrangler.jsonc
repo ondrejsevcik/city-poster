@@ -16,7 +16,7 @@
   },
   // Custom domain: Cloudflare creates the DNS record and certificate on
   // deploy. The ondrejsevcik.com zone must be in the same Cloudflare account.
-  "routes": [{ "pattern": "city-poster.ondrejsevcik.com", "custom_domain": true }],
+  "routes": [{ "pattern": "city-posters.ondrejsevcik.com", "custom_domain": true }],
   // Production has no *.workers.dev address, only the custom domain.
   "workers_dev": false,
   // Branch builds still get public *.workers.dev preview addresses.

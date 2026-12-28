@@ -215,3 +215,15 @@ export async function listCities() {
   }
   return out;
 }
+
+/**
+ * What the picker needs to offer each city: its name and where to load it.
+ * The dev server and the static build both serve this as /data/cities.json.
+ */
+export async function cityIndex() {
+  return (await listCities()).map(({ slug, place }) => ({
+    slug,
+    place,
+    url: `/${cityPath(slug)}`,
+  }));
+}

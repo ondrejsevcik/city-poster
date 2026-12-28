@@ -1,0 +1,16 @@
+# Cloudflare Workers static assets apply these to every response.
+# Visitors load only this site's own files, plus the Cloudflare Web Analytics
+# script if Cloudflare adds it to the page. data: covers the inline favicon,
+# blob: the poster being rasterised for export (web/export.js).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' https://ondrejsevcik.com https://*.ondrejsevcik.com
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# File names carry a content hash, so these never change.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/*.gz
+  Cache-Control: public, max-age=31536000, immutable

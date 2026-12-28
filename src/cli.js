@@ -11,6 +11,7 @@ import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
+import { deflateSync } from 'node:zlib';
 
 import { geocode, buildQuery, runQuery } from './overpass.js';
 import { toFeatureGroups, ALL_LAYERS } from './geometry.js';
@@ -422,13 +423,13 @@ async function main() {
         .raw()
         .toBuffer({ resolveWithObject: true });
 
-      const pdf = buildImagePdf({
-        rgb: data,
+      const pdf = Buffer.concat(buildImagePdf({
+        deflated: [deflateSync(data, { level: 9 })],
         width: info.width,
         height: info.height,
         pageWidthMm: size[0],
         pageHeightMm: size[1],
-      });
+      }));
 
       const pdfPath = join(args.out, `${base}.pdf`);
       await writeFile(pdfPath, pdf);

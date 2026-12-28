@@ -3,13 +3,17 @@
 Print-ready city map posters generated from OpenStreetMap data, in a minimal
 monochrome style.
 
+**[Make one in your browser → city-poster.ondrejsevcik.com](https://city-poster.ondrejsevcik.com)**
+
+![The picker with a poster of Prague, and controls for city, style, size, layers and download](docs/screenshot.png)
+
 Renders vector SVG at physical dimensions, so the same source produces a crisp
 30×40 cm print or a 70×100 cm one with identical visual weight. Exports PNG at
 print resolution and a PDF sized to the exact trim.
 
 ## Setup
 
-Requires Node.js.
+Requires Node.js 22 or newer.
 
 ```bash
 git clone https://github.com/ondrejsevcik/city-poster.git
@@ -29,6 +33,9 @@ npm start        # http://localhost:5173
 Choose a city, drag the map to frame it, zoom with `+` / `−`, toggle layers,
 set the title, then download a PDF, PNG or SVG. The picker also shows the
 equivalent CLI command, so a framing can be reproduced exactly.
+
+Everything runs in the browser, print-resolution export included. There is no
+backend.
 
 ## Command line
 
@@ -138,6 +145,23 @@ contribute nothing but a flat wash, so they are filtered out.
 **City data is compacted and gzipped.** Coordinates are rounded to ~11 cm and
 tags the renderer never reads are dropped, then the file is gzipped. Prague goes
 from about 150 MB of raw Overpass output to under 10 MB.
+
+## Deploying
+
+The picker is a static site on Cloudflare Workers. `npm run build` writes it to
+`dist/`, and `wrangler.jsonc` points Cloudflare there. There is no Worker
+script: visitors only download files, and their own browser renders the posters.
+Every city in `data/` at build time is included.
+
+One-time setup in the Cloudflare dashboard:
+
+1. Open **Workers & Pages → Create → Import a repository** and pick this repo.
+2. Keep the project name `city-poster` and set the production branch to `main`.
+3. Build command `npm run build`, deploy command `npx wrangler deploy`.
+
+Every push to `main` then deploys. The first deploy creates the subdomain and
+its certificate. To run the built site locally with the production headers, use
+`npx wrangler dev`.
 
 ## Notes
 
